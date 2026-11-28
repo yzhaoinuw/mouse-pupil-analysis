@@ -32,7 +32,6 @@ import time
 from collections import defaultdict
 from pathlib import Path
 
-import torch
 from torch.utils.data import DataLoader
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
@@ -65,13 +64,14 @@ def per_session_iou(
 
     _, validation = data_splits.fold_paths(manifest, fold, config.data_root)
     image_paths, mask_paths = validation
-    dataset = trainer.SegmentationDataset(image_paths, mask_paths, augment=False)
+    options = {"segment_eye": True} if config.eye_segmentation else {}
+    dataset = trainer.SegmentationDataset(image_paths, mask_paths, augment=False, **options)
     device = trainer.resolve_device(config.device)
     loader = DataLoader(dataset, batch_size=config.batch_size, shuffle=False)
 
     model = load_unet_checkpoint(Path(checkpoint), device)
     _, probabilities, targets = trainer._collect_validation(
-        model, loader, torch.nn.BCEWithLogitsLoss(), device
+        model, loader, trainer.make_criterion(config), device
     )
     report = trainer.evaluate_thresholds(
         probabilities,
@@ -82,7 +82,9 @@ def per_session_iou(
         config.low_circularity_cutoff,
         config.selection_metric,
     )
-    iou, _ = trainer.per_image_overlap_scores(probabilities, targets, report.threshold)
+    iou, _ = trainer.per_image_overlap_scores(
+        probabilities[:, :1], targets[:, :1], report.threshold
+    )
 
     session_of = data_splits.session_of_path(manifest, config.data_root)
     grouped: dict[str, list[float]] = defaultdict(list)
@@ -100,6 +102,7 @@ def all_labeled_training_config(summary: Path, results: list[dict], config, trai
     selected_threshold = float(
         statistics.median(r["metadata"]["prediction_threshold"] for r in results)
     )
+    selected_config = results[0]["metadata"].get("config", {})
     return {
         "schema_version": 1,
         "source_cv_summary": summary.name,
@@ -115,8 +118,17 @@ def all_labeled_training_config(summary: Path, results: list[dict], config, trai
         ),
         "batch_size": config.batch_size,
         "seed": config.seed,
-        "use_attention": config.use_attention,
+        "use_attention": selected_config.get("use_attention", config.use_attention),
         "loss": config.loss,
+        "eye_segmentation": selected_config.get(
+            "eye_segmentation", getattr(config, "eye_segmentation", False)
+        ),
+        "eye_loss_weight": selected_config.get(
+            "eye_loss_weight", getattr(config, "eye_loss_weight", 1.0)
+        ),
+        "geometry_loss": selected_config.get(
+            "geometry_loss", getattr(config, "geometry_loss", False)
+        ),
         "sampling": "natural",
         "prediction_threshold": selected_threshold,
         "finetune_checkpoint": (
@@ -166,6 +178,20 @@ def main(argv: list[str] | None = None) -> int:
         help="Fine-tune these weights instead of training fresh. Only valid if the weights "
         "were not themselves trained on this pool, or every fold leaks.",
     )
+    parser.add_argument(
+        "--geometry-loss",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Train segmentation and pupil geometry together (default: on). "
+        "Use --no-geometry-loss for mask-only checkpoints.",
+    )
+    parser.add_argument(
+        "--eye-segmentation",
+        action=argparse.BooleanOptionalAction,
+        default=False,
+        help="Train pupil and eye masks; missing eye labels are ignored.",
+    )
+    parser.add_argument("--eye-loss-weight", type=float, default=1.0)
     args = parser.parse_args(argv)
     labeled_frames_dir = args.labeled_frames_dir.resolve()
     if labeled_frames_dir.name != "labeled_frames":
@@ -224,6 +250,9 @@ def main(argv: list[str] | None = None) -> int:
             split_manifest=split_manifest,
             fold=fold,
             finetune_checkpoint=args.finetune_checkpoint,
+            geometry_loss=args.geometry_loss,
+            eye_segmentation=args.eye_segmentation,
+            eye_loss_weight=args.eye_loss_weight,
             batch_size=8,
             max_epochs=CV_MAX_EPOCHS,
             early_stopping_patience=CV_EARLY_STOPPING_PATIENCE,

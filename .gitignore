@@ -45,6 +45,7 @@ __pycache__/
 .pytest_tmp*/
 .ruff_cache/
 data/
+/data_archived/
 archive/
 results/
 dist/
@@ -64,8 +65,8 @@ images_test*_result/
 /media/readme_demo/
 /frames_to_label/
 /videos/
-# Materialized fold folders are regenerated from training_data_split.json by
-# training/data_splits.py --materialize, at any data root.
+# Local fold browsing views derive from training_data_split.json.
+# Training reads labeled_frames/ directly rather than these views.
 folds/
 /images_train/
 /images_validation/

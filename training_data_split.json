@@ -1,6 +1,6 @@
 {
   "schema": 2,
-  "generated": "2026-08-25",
+  "generated": "2026-11-25",
   "grouping": "session recorded at intake (one animal, one date, one condition)",
   "stratified_by": [
     "median_diameter",
@@ -80,8 +80,8 @@
       "stratum": "d2b1",
       "n_images": 3,
       "n_tiny": 0,
-      "median_diameter": 77.74,
-      "median_brightness": 102.58
+      "median_diameter": 76.98,
+      "median_brightness": 102.2
     },
     {
       "session": "HQL095_sleep260324_010",
@@ -1213,8 +1213,8 @@
       "fold": 1,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 95.21,
-      "brightness": 148.06
+      "diameter": 94.81,
+      "brightness": 147.94
     },
     {
       "key": "250616_5120_Purple_sleep_trial_1/frame_15480",
@@ -1224,8 +1224,8 @@
       "fold": 1,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 90.52,
-      "brightness": 156.17
+      "diameter": 89.92,
+      "brightness": 155.89
     },
     {
       "key": "250616_5120_Purple_sleep_trial_1/frame_15630",
@@ -1246,8 +1246,8 @@
       "fold": 1,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 89.93,
-      "brightness": 163.77
+      "diameter": 88.08,
+      "brightness": 162.76
     },
     {
       "key": "250616_5120_Purple_sleep_trial_1/frame_16350",
@@ -1268,8 +1268,8 @@
       "fold": 1,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 87.14,
-      "brightness": 164.53
+      "diameter": 85.6,
+      "brightness": 163.9
     },
     {
       "key": "250616_5120_Purple_sleep_trial_1/frame_17160",
@@ -1279,8 +1279,8 @@
       "fold": 1,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 87.22,
-      "brightness": 166.52
+      "diameter": 86.24,
+      "brightness": 166.12
     },
     {
       "key": "250616_5120_Purple_sleep_trial_1/frame_17700",
@@ -1334,8 +1334,8 @@
       "fold": 1,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 45.74,
-      "brightness": 156.11
+      "diameter": 44.97,
+      "brightness": 155.83
     },
     {
       "key": "250616_5120_Purple_sleep_trial_1/frame_21750",
@@ -2698,8 +2698,8 @@
       "fold": 3,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 13.06,
-      "brightness": 148.63
+      "diameter": 11.51,
+      "brightness": 148.53
     },
     {
       "key": "260817_3582_Purple_trial7_2026-08-17T15-38-08.117-1/frame_04776",
@@ -3424,8 +3424,8 @@
       "fold": 2,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 49.98,
-      "brightness": 86.18
+      "diameter": 49.99,
+      "brightness": 86.22
     },
     {
       "key": "HQL080_whiskerb_250722/frame_09773",
@@ -3743,8 +3743,8 @@
       "fold": 0,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 77.74,
-      "brightness": 102.58
+      "diameter": 76.98,
+      "brightness": 102.2
     },
     {
       "key": "HQL086_sleep250912/frame_49207",
@@ -4898,8 +4898,8 @@
       "fold": 1,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 19.41,
-      "brightness": 116.07
+      "diameter": 19.25,
+      "brightness": 116.04
     },
     {
       "key": "HQL096_sleep260320_007/frame_28318",
@@ -6031,8 +6031,8 @@
       "fold": 2,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 25.08,
-      "brightness": 150.54
+      "diameter": 23.75,
+      "brightness": 150.17
     },
     {
       "key": "HQL097_sleep260321_010/frame_22320",
@@ -6196,8 +6196,8 @@
       "fold": 2,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 31.15,
-      "brightness": 149.38
+      "diameter": 30.78,
+      "brightness": 149.22
     },
     {
       "key": "HQL097_sleep260321_010/frame_40373",
@@ -6405,8 +6405,8 @@
       "fold": 2,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 26.84,
-      "brightness": 147.62
+      "diameter": 26.27,
+      "brightness": 147.44
     },
     {
       "key": "HQL097_sleep260321_010/frame_56934",
@@ -6493,8 +6493,8 @@
       "fold": 3,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 36.16,
-      "brightness": 115.63
+      "diameter": 35.36,
+      "brightness": 115.42
     },
     {
       "key": "HQL103_sleep260521_010/frame_15003",
@@ -6559,8 +6559,8 @@
       "fold": 3,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 26.0,
-      "brightness": 119.44
+      "diameter": 25.58,
+      "brightness": 119.36
     },
     {
       "key": "HQL103_sleep260521_010/frame_24792",
@@ -6669,7 +6669,7 @@
       "fold": 3,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 37.37,
+      "diameter": 37.42,
       "brightness": 106.22
     },
     {
@@ -6955,8 +6955,8 @@
       "fold": 3,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 10.88,
-      "brightness": 103.37
+      "diameter": 11.83,
+      "brightness": 103.43
     },
     {
       "key": "HQL103_sleep260521_010/frame_57129",
@@ -7087,8 +7087,8 @@
       "fold": 3,
       "holdout": false,
       "validation_holdout": false,
-      "diameter": 63.29,
-      "brightness": 89.5
+      "diameter": 63.09,
+      "brightness": 89.43
     }
   ]
 }

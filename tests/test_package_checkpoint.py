@@ -211,7 +211,10 @@ def test_packaging_writes_the_three_files_and_refuses_to_clobber(tmp_path):
 
 
 @pytest.mark.parametrize("geometry_run", [False, True])
-def test_all_labeled_packaging_verifies_cv_recipe_and_records_its_scope(tmp_path, geometry_run):
+@pytest.mark.parametrize("fine_tune", [False, True])
+def test_all_labeled_packaging_verifies_cv_recipe_and_records_its_scope(
+    tmp_path, geometry_run, fine_tune
+):
     summary = {
         "complete_cv": True,
         "per_fold": [
@@ -234,16 +237,17 @@ def test_all_labeled_packaging_verifies_cv_recipe_and_records_its_scope(tmp_path
     run_metadata = {
         "run_name": "all_data",
         "workflow": "all_labeled_training",
-        "training_mode": "scratch",
+        "training_mode": "fine_tune" if fine_tune else "scratch",
         "training_examples": 615,
         "trained_epochs": 100,
         "prediction_threshold": 0.5,
         "training_config_sha256": hashlib.sha256(recipe_path.read_bytes()).hexdigest(),
         "config": {
-            "finetune_checkpoint": None,
+            "finetune_checkpoint": "previous.pth" if fine_tune else None,
             "use_attention": True,
             "batch_size": 8,
             "scratch_learning_rate": 0.001,
+            "finetune_learning_rate": 0.0001,
             "seed": 0,
             "early_stopping_patience": 40,
             "scheduler_patience": 8,
@@ -276,6 +280,7 @@ def test_all_labeled_packaging_verifies_cv_recipe_and_records_its_scope(tmp_path
     assert metadata["balanced_iou"] == pytest.approx(0.62)
     assert metadata["macro_dice"] is None
     assert metadata["training"]["workflow"] == "all_labeled_training"
+    assert metadata["training"]["learning_rate"] == pytest.approx(0.0001 if fine_tune else 0.001)
     assert targets["weights"].read_bytes() == (b"full weights" if geometry_run else b"weights")
 
 

@@ -164,6 +164,14 @@ valid input: sort it into its recording-session directory before importing it.
 
 ## Adding a labeled batch to the fold record
 
+The active pool is `labeled_frames/`, with each editable Labelme JSON beside its
+PNG in `<session>/images/`. Pupil masks and eye masks are derived into sibling
+`masks/` and `eye_masks/`. For edits to existing frames, run
+`python training/regenerate_masks.py --dry-run`, then without `--dry-run`, and
+refresh summaries with `python training/prepare_splits.py`. Existing fold
+assignments remain fixed. `folds/` is only a linked browsing view. Older split
+folders and completed intake sources are retired under `data_archived/`.
+
 1. Keep each Labelme JSON beside its source image, then import the new session:
 
    ```bash
@@ -172,7 +180,8 @@ valid input: sort it into its recording-session directory before importing it.
 
    It validates all labels, image references, frame indices, and destinations together before
    writing. It refuses to overwrite an existing session, then refreshes the frozen fold assignment.
-   `pupil` and `no_visible_pupil` become compact image/mask pairs. `uncertain` image/JSON
+   `pupil` and `no_visible_pupil` become compact image/mask pairs with their JSONs
+   preserved beside the imported images. `uncertain` image/JSON
    pairs are archived under the session's `uncertain/` directory, outside the segmentation
    pool, and receive no mask or current training loss. Every image already in
    `training_data_split.json`

@@ -73,7 +73,10 @@ def test_apply_imports_masks_and_archives_uncertain_annotation(tmp_path):
     assert uncertain_json["imagePath"] == "frame_00003.png"
     assert uncertain_json["imageData"] is None
     assert (target / "uncertain/frame_00003.png").is_file()
-    assert not list((target / "images").glob("*.json"))
+    assert len(list((target / "images").glob("*.json"))) == 2
+    saved = json.loads((target / "images/frame_00001.json").read_text(encoding="utf-8"))
+    assert saved["imagePath"] == "frame_00001.png" and saved["imageData"] is None
+    assert saved["shapes"][0]["label"] == "pupil"
 
 
 def test_existing_session_is_rejected_before_writing(tmp_path):

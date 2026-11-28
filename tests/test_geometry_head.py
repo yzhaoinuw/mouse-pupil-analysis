@@ -1,3 +1,5 @@
+import math
+
 import pytest
 import torch
 
@@ -25,8 +27,9 @@ def test_circle_targets_enclose_visible_pixels_and_skip_empty_masks():
     assert circle_regression_loss(predicted, torch.zeros_like(masks)) == 0
 
 
-def test_soft_gate_respects_xy_and_only_reduces_probabilities():
-    probabilities = torch.full((2, 1, 48, 48), 0.75)
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_soft_gate_respects_xy_and_only_reduces_probabilities(dtype):
+    probabilities = torch.full((2, 1, 48, 48), 0.75, dtype=dtype)
     circles = torch.tensor([[30, 15, 4], [9, 36, 5]])
     gated = gate_probabilities(probabilities, circles)
 
@@ -37,6 +40,26 @@ def test_soft_gate_respects_xy_and_only_reduces_probabilities():
     assert gated[0, 0, 15, 40] == 0
     assert gated[0, 0, 30, 15] == 0
     assert gated[1, 0, 36, 9] == 0.75
+
+
+@pytest.mark.parametrize("dtype", [torch.float32, torch.float64])
+def test_soft_gate_matches_scalar_distances_for_fractional_circles(dtype):
+    probabilities = torch.linspace(0, 1, 2 * 31 * 47, dtype=dtype).reshape(2, 1, 31, 47)
+    circles = torch.tensor([[30.25, 10.5, 4.75], [-1.5, 23.75, 6.25]], dtype=dtype)
+    expected = torch.empty_like(probabilities)
+    for index, (cx, cy, radius) in enumerate(circles.tolist()):
+        for row in range(31):
+            for column in range(47):
+                distance = math.hypot(column - cx, row - cy)
+                # Two pixels of padding, then a four-pixel linear fade.
+                weight = min(1.0, max(0.0, (radius + 6.0 - distance) / 4.0))
+                expected[index, 0, row, column] = probabilities[index, 0, row, column] * weight
+
+    gated = gate_probabilities(probabilities, circles)
+    tolerance = 1e-6 if dtype == torch.float32 else 1e-14
+    torch.testing.assert_close(gated, expected, rtol=0, atol=tolerance)
+    assert torch.all(gated >= 0)
+    assert torch.all(gated <= probabilities)
 
 
 def test_geometry_model_preserves_mask_weights_and_rng():

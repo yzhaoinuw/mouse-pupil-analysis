@@ -160,6 +160,12 @@ def build_packaged_metadata(run_metadata: dict, validation_note: str = "") -> di
             "split_manifest_sha256": run_metadata.get("split_manifest_sha256"),
         },
     }
+    if config.get("eye_segmentation", False):
+        packaged["training"].update(
+            segmentation_channels=["pupil", "eye"],
+            eye_loss_weight=float(config.get("eye_loss_weight", 1.0)),
+            eye_prediction_threshold=0.5,
+        )
     return {key: packaged[key] for key in PACKAGED_KEYS}
 
 
@@ -238,7 +244,11 @@ def build_all_labeled_packaged_metadata(
             "sampling": training_config["sampling"],
             "use_attention": bool(config["use_attention"]),
             "batch_size": int(config["batch_size"]),
-            "learning_rate": float(config["scratch_learning_rate"]),
+            "learning_rate": float(
+                config["finetune_learning_rate"]
+                if source_checkpoint is not None
+                else config["scratch_learning_rate"]
+            ),
             "seed": int(config["seed"]),
             "early_stopping_patience": int(config["early_stopping_patience"]),
             "scheduler_patience": int(config["scheduler_patience"]),
@@ -252,6 +262,12 @@ def build_all_labeled_packaged_metadata(
             "split_manifest_sha256": None,
         },
     }
+    if config.get("eye_segmentation", False):
+        packaged["training"].update(
+            segmentation_channels=["pupil", "eye"],
+            eye_loss_weight=float(config.get("eye_loss_weight", 1.0)),
+            eye_prediction_threshold=0.5,
+        )
     return {key: packaged[key] for key in PACKAGED_KEYS}
 
 

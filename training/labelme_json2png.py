@@ -25,11 +25,16 @@ from pathlib import Path
 
 from PIL import Image, ImageDraw
 
+if __package__:
+    from ._eye_labels import EYE_LABELS, eye_target
+else:
+    from _eye_labels import EYE_LABELS, eye_target
+
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
 PUPIL_LABEL = "pupil"
 NO_VISIBLE_PUPIL_LABEL = "no_visible_pupil"
 UNCERTAIN_LABEL = "uncertain"
-SUPPORTED_LABELS = {PUPIL_LABEL, NO_VISIBLE_PUPIL_LABEL, UNCERTAIN_LABEL}
+SUPPORTED_LABELS = {PUPIL_LABEL, NO_VISIBLE_PUPIL_LABEL, UNCERTAIN_LABEL} | EYE_LABELS
 FRAME_INDEX_PATTERN = re.compile(r"_(\d+)$")
 
 
@@ -60,6 +65,7 @@ def annotation_kind(json_file: Path) -> tuple[str, dict]:
     unknown = labels - SUPPORTED_LABELS
     if unknown:
         raise ValueError(f"{json_file.name} uses unsupported label(s): {sorted(unknown)}")
+    labels -= EYE_LABELS
     if not labels:
         raise ValueError(
             f"{json_file.name} has no shapes. Mark it {NO_VISIBLE_PUPIL_LABEL!r} or "
@@ -68,7 +74,10 @@ def annotation_kind(json_file: Path) -> tuple[str, dict]:
     if len(labels) != 1:
         raise ValueError(f"{json_file.name} mixes contradictory labels: {sorted(labels)}")
     kind = labels.pop()
-    if kind in {NO_VISIBLE_PUPIL_LABEL, UNCERTAIN_LABEL} and len(shapes) != 1:
+    pupil_shapes = [
+        s for s in shapes if str(s.get("label", "")).strip().casefold() not in EYE_LABELS
+    ]
+    if kind in {NO_VISIBLE_PUPIL_LABEL, UNCERTAIN_LABEL} and len(pupil_shapes) != 1:
         raise ValueError(f"{json_file.name} must contain exactly one {kind!r} marker.")
     return kind, annotation
 
@@ -99,6 +108,7 @@ def _image_size(json_file: Path, annotation: dict) -> tuple[int, int]:
 def write_training_mask(json_file: Path, annotation: dict, kind: str, target: Path) -> None:
     """Rasterize one validated trainable annotation into its target mask."""
     size = _image_size(json_file, annotation)
+    eye_target(annotation, size)  # Validate eye semantics before importing this batch.
     if kind == NO_VISIBLE_PUPIL_LABEL:
         Image.new("L", size, color=0).save(target)
         return
@@ -107,6 +117,8 @@ def write_training_mask(json_file: Path, annotation: dict, kind: str, target: Pa
     mask = Image.new("L", size, color=0)
     draw = ImageDraw.Draw(mask)
     for shape in annotation["shapes"]:
+        if str(shape.get("label", "")).strip().casefold() != PUPIL_LABEL:
+            continue
         shape_type = shape.get("shape_type", "polygon")
         points = shape.get("points", [])
         if shape_type != "polygon" or len(points) < 3:
@@ -225,12 +237,26 @@ def apply_import(plan: list[ImportEntry], data_root: Path, session: str) -> Path
             image_target = images / f"{entry.compact_stem}.png"
             mask_target = masks / image_target.name
             shutil.copy2(entry.image, image_target)
+            annotation_copy = dict(entry.annotation)
+            annotation_copy["imagePath"] = image_target.name
+            annotation_copy["imageData"] = None
+            image_target.with_suffix(".json").write_text(
+                json.dumps(annotation_copy, ensure_ascii=False, indent=2) + "\n",
+                encoding="utf-8",
+            )
             write_training_mask(
                 entry.annotation_path,
                 entry.annotation,
                 entry.kind,
                 mask_target,
             )
+            _, eye_mask = eye_target(
+                entry.annotation, _image_size(entry.annotation_path, entry.annotation)
+            )
+            if eye_mask is not None:
+                eye_directory = staging / "eye_masks"
+                eye_directory.mkdir(exist_ok=True)
+                eye_mask.save(eye_directory / image_target.name)
 
         image_names = {path.name for path in images.glob("*.png")}
         mask_names = {path.name for path in masks.glob("*.png")}

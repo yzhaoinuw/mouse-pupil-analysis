@@ -30,6 +30,7 @@ from mouse_pupil_analysis.preprocessing import (
     MODEL_IMAGE_SIZE,
     InferenceDataset,
     model_to_input_length,
+    resize_scale,
     resize_with_pad,
 )
 from mouse_pupil_analysis.unet import UNet
@@ -107,6 +108,19 @@ class PupilPrediction:
     original_size: tuple[int, int]
     geometry_circle: tuple[float, float, float] | None = None
     measure_all_components: bool = False
+    eye_probability_map: np.ndarray | None = None
+    eye_binary_mask: np.ndarray | None = None
+
+    @property
+    def eye_area_model_pixels(self) -> int | None:
+        return None if self.eye_binary_mask is None else int(self.eye_binary_mask.sum())
+
+    @property
+    def eye_area_input_pixels(self) -> float | None:
+        if self.eye_binary_mask is None:
+            return None
+        scale = model_to_input_length(1.0, *self.original_size)
+        return float(self.eye_binary_mask.sum() * scale**2)
 
     @property
     def image_name(self) -> str:
@@ -233,7 +247,16 @@ def load_unet_checkpoint(checkpoint_path: Path, device: torch.device) -> UNet:
     use_attention = any(key.startswith("att.") for key in state_dict)
     has_geometry = any(key.startswith("geometry_head.") for key in state_dict)
     model_type = GeometryUNet if has_geometry else UNet
-    model = model_type(use_attention=use_attention)
+    output_weight = state_dict.get("outc.weight")
+    if (
+        not isinstance(output_weight, torch.Tensor)
+        or output_weight.ndim != 4
+        or output_weight.shape[0] not in (1, 2)
+    ):
+        raise ValueError(
+            "Checkpoint is not compatible: expected one pupil channel or [pupil, eye] channels."
+        )
+    model = model_type(use_attention=use_attention, out_channels=output_weight.shape[0])
     try:
         model.load_state_dict(state_dict)
     except RuntimeError as error:
@@ -353,6 +376,7 @@ def _save_mask_overlays(
     tracking_dataframe: pd.DataFrame | None = None,
     geometry_circles: dict[str, tuple[float, float, float]] | None = None,
     selected_contours: dict[str, list[np.ndarray]] | None = None,
+    eye_masks: dict[str, np.ndarray] | None = None,
 ) -> None:
     output_mask_dir.mkdir(parents=True, exist_ok=True)
     tracking_rows = {}
@@ -382,6 +406,15 @@ def _save_mask_overlays(
                 (1 - mask_transparency) * rgb[mask] + mask_transparency * heatmap_colors
             ).astype(np.uint8)
         overlay_image = Image.fromarray(blended)
+        if eye_masks is not None and image_name in eye_masks:
+            contours, _ = cv2.findContours(
+                eye_masks[image_name].astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+            )
+            draw = ImageDraw.Draw(overlay_image)
+            for contour in contours:
+                points = [tuple(point) for point in contour.reshape(-1, 2)]
+                if points:
+                    draw.line(points + points[:1], fill="cyan", width=1)
 
         if selected_contours is not None:
             overlay_image = _draw_dashed_contours(overlay_image, selected_contours[image_name])
@@ -453,6 +486,7 @@ class MaskOverlayAccumulator:
         self.pred_thresh = pred_thresh
         self.mask_transparency = mask_transparency
         self.geometry_head_only = geometry_head_only
+        self.eye_masks: dict[str, np.ndarray] = {}
         self.confidence_maps: dict[str, np.ndarray] = {}
         self.selected_contours: dict[str, list[np.ndarray]] | None = {} if show_all_heads else None
         self.geometry_circles: dict[str, tuple[float, float, float]] | None = (
@@ -461,6 +495,8 @@ class MaskOverlayAccumulator:
 
     def add(self, prediction: PupilPrediction) -> None:
         """Encode one float probability map as a compact uint8 confidence map."""
+        if prediction.eye_binary_mask is not None and not self.geometry_head_only:
+            self.eye_masks[prediction.image_name] = prediction.eye_binary_mask.copy()
         if self.geometry_circles is not None:
             if prediction.geometry_circle is None:
                 raise ValueError("Geometry overlays require geometry predictions.")
@@ -497,7 +533,13 @@ class MaskOverlayAccumulator:
             tracking_dataframe=tracking_dataframe,
             geometry_circles=self.geometry_circles,
             selected_contours=self.selected_contours,
+            eye_masks=self.eye_masks,
         )
+        if self.eye_masks:
+            directory = self.output_mask_dir / "eye_masks"
+            directory.mkdir(exist_ok=True)
+            for name, mask in self.eye_masks.items():
+                Image.fromarray(mask.astype(np.uint8) * 255).save(directory / name)
 
 
 def iter_pupil_predictions(
@@ -510,6 +552,7 @@ def iter_pupil_predictions(
     show_progress: bool = False,
     prefer_geometry_component: bool | None = None,
     require_geometry: bool = False,
+    eye_thresh: float = 0.5,
 ) -> Iterator[PupilPrediction]:
     """Yield predictions from one model pass without retaining float maps.
 
@@ -517,6 +560,8 @@ def iter_pupil_predictions(
     scripts turn it on.
     """
     pred_thresh = resolve_prediction_threshold(checkpoint_path, pred_thresh)
+    if not 0 < eye_thresh < 1:
+        raise ValueError("eye_thresh must be between 0 and 1.")
     if num_workers is None:
         num_workers = default_num_workers()
     if not image_frames:
@@ -577,9 +622,21 @@ def iter_pupil_predictions(
                 else:
                     logits = model(images)
                 probabilities = torch.sigmoid(logits).cpu().numpy()
+                eye_probabilities = probabilities[:, 1] if probabilities.shape[1] == 2 else None
+                probabilities = probabilities[:, :1]
                 batch_binary_masks = probabilities > pred_thresh
                 for index, name in enumerate(names):
                     binary_mask = batch_binary_masks[index].squeeze()
+                    eye_mask = None
+                    if eye_probabilities is not None:
+                        eye_mask = eye_probabilities[index] > eye_thresh
+                        width, height = size_by_name[name]
+                        sx, sy, left, top = resize_scale(width, height)
+                        content = np.zeros_like(eye_mask)
+                        content[top : top + round(height * sy), left : left + round(width * sx)] = (
+                            True
+                        )
+                        eye_mask &= content
                     circle = (
                         tuple(float(value) for value in circles[index])
                         if circles is not None
@@ -602,6 +659,10 @@ def iter_pupil_predictions(
                         original_size=size_by_name[name],
                         geometry_circle=circle,
                         measure_all_components=bool(use_geometry_selection),
+                        eye_probability_map=(
+                            None if eye_probabilities is None else eye_probabilities[index]
+                        ),
+                        eye_binary_mask=eye_mask,
                     )
                     progress.update(1)
     finally:

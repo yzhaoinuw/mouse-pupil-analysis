@@ -1,4 +1,4 @@
-"""Experimental circle supervision and gating for visible-pupil segmentation."""
+"""Circle supervision and experimental probability gating for visible-pupil segmentation."""
 
 import cv2
 import numpy as np
@@ -47,6 +47,7 @@ def gate_probabilities(probabilities: torch.Tensor, circles: torch.Tensor) -> to
     x, y, radius = circles.to(probabilities)[:, :, None, None].unbind(dim=1)
     columns = torch.arange(width, device=probabilities.device)
     rows = torch.arange(height, device=probabilities.device)[:, None]
-    distance = torch.sqrt((columns - x).square() + (rows - y).square())
+    # hypot avoids MKL VML sqrt's intermittent first-call accuracy issue.
+    distance = torch.hypot(columns - x, rows - y)
     weights = (radius + GATE_MARGIN_PIXELS + GATE_FADE_PIXELS - distance) / GATE_FADE_PIXELS
     return probabilities * weights.clamp(0, 1).unsqueeze(1)

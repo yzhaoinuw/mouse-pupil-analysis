@@ -65,6 +65,12 @@ def build_parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument(
+        "--eye-thresh",
+        type=float,
+        default=0.5,
+        help="Independent eye probability threshold for joint checkpoints (default: 0.5).",
+    )
+    parser.add_argument(
         "--num_workers",
         type=int,
         default=None,
@@ -169,6 +175,7 @@ def main(argv: list[str] | None = None) -> int:
         batch_size=args.batch_size,
         num_workers=args.num_workers,
         pred_thresh=args.pred_thresh,
+        eye_thresh=args.eye_thresh,
         prefer_central_component=args.prefer_central_component,
         prefer_geometry_component=args.prefer_geometry_component,
         show_all_heads=args.show_all_heads,

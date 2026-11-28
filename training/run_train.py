@@ -52,11 +52,35 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         type=Path,
         help="Compatible .pth weights to fine-tune; omit for fresh training.",
     )
+    parser.add_argument(
+        "--eye-segmentation",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Train independent pupil and eye masks (default: off, or the recipe setting).",
+    )
+    parser.add_argument(
+        "--eye-loss-weight",
+        type=float,
+        default=None,
+        help="Weight for reviewed eye targets (default: 1, or the recipe setting).",
+    )
+    parser.add_argument(
+        "--geometry-loss",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Train the circle head alongside segmentation (default: on for normal runs; "
+        "saved recipes retain their recorded setting). Use --no-geometry-loss for mask-only output.",
+    )
     return parser
 
 
 def _training_config(
-    config_path: Path, labeled_frames_dir: Path, checkpoint_dir: Path | None
+    config_path: Path,
+    labeled_frames_dir: Path,
+    checkpoint_dir: Path | None,
+    geometry_loss_override: bool | None = None,
+    eye_segmentation_override: bool | None = None,
+    eye_loss_weight_override: float | None = None,
 ) -> tuple[trainer.TrainingConfig, bool]:
     """Load the cross-validation hand-off recipe for all-labeled training."""
     config_path = Path(config_path).resolve()
@@ -71,6 +95,11 @@ def _training_config(
     geometry_head = payload.get("geometry_head", False)
     if not isinstance(geometry_head, bool):
         raise ValueError("The recipe's geometry_head setting must be true or false.")
+    geometry_loss = payload.get("geometry_loss", geometry_head)
+    if not isinstance(geometry_loss, bool):
+        raise ValueError("The recipe's geometry_loss setting must be true or false.")
+    if geometry_loss_override is not None:
+        geometry_loss = geometry_loss_override
 
     finetune_checkpoint = payload.get("finetune_checkpoint")
     learning_rate = float(payload["learning_rate"])
@@ -90,9 +119,20 @@ def _training_config(
         batch_size=int(payload["batch_size"]),
         max_epochs=int(payload["max_epochs"]),
         seed=int(payload["seed"]),
+        geometry_loss=geometry_loss,
+        eye_segmentation=(
+            payload.get("eye_segmentation", False)
+            if eye_segmentation_override is None
+            else eye_segmentation_override
+        ),
+        eye_loss_weight=(
+            payload.get("eye_loss_weight", 1.0)
+            if eye_loss_weight_override is None
+            else eye_loss_weight_override
+        ),
         **{learning_rate_key: learning_rate},
     )
-    return config, geometry_head
+    return config, geometry_loss
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -105,7 +145,6 @@ def main(argv: list[str] | None = None) -> int:
             f"--labeled_frames_dir must name a labeled_frames folder; got {labeled_frames_dir}."
         )
     checkpoint_dir = args.checkpoint_dir.resolve() if args.checkpoint_dir is not None else None
-    geometry_head = False
     if args.training_config_path is not None:
         conflicting = [
             name
@@ -120,10 +159,13 @@ def main(argv: list[str] | None = None) -> int:
                 + ", ".join(conflicting)
                 + "."
             )
-        config, geometry_head = _training_config(
+        config, _ = _training_config(
             args.training_config_path,
             labeled_frames_dir,
             checkpoint_dir,
+            args.geometry_loss,
+            args.eye_segmentation,
+            args.eye_loss_weight,
         )
     else:
         manifest = labeled_frames_dir.parent / prepare_splits.TRAINING_DATA_SPLIT_FILENAME
@@ -138,11 +180,11 @@ def main(argv: list[str] | None = None) -> int:
             checkpoint_dir=checkpoint_dir,
             finetune_checkpoint=args.finetune_checkpoint,
             split_manifest=manifest,
+            geometry_loss=True if args.geometry_loss is None else args.geometry_loss,
+            eye_segmentation=bool(args.eye_segmentation),
+            eye_loss_weight=1.0 if args.eye_loss_weight is None else args.eye_loss_weight,
         )
-    if geometry_head:
-        trainer.run_all_labeled_training(config, geometry_head=True)
-    else:
-        trainer.run_training(config)
+    trainer.run_training(config)
     return 0
 
 
@@ -151,6 +193,8 @@ def _run_direct_configuration() -> None:
     # Set this to a compatible .pth file to fine-tune its weights. Leave it as None
     # for fresh training. Fine-tuning automatically uses the lower learning rate.
     finetune_checkpoint = None
+    geometry_loss = True  # Set False for a segmentation-only checkpoint.
+    eye_segmentation = False  # Enable after importing reviewed eye masks.
     # Example:
     # finetune_checkpoint = (
     #     PROJECT_ROOT
@@ -162,6 +206,8 @@ def _run_direct_configuration() -> None:
         trainer.TrainingConfig(
             labeled_frames_dir=LABELED_FRAMES_DIR,
             finetune_checkpoint=finetune_checkpoint,
+            geometry_loss=geometry_loss,
+            eye_segmentation=eye_segmentation,
             split_manifest=(
                 LABELED_FRAMES_DIR.parent / prepare_splits.TRAINING_DATA_SPLIT_FILENAME
             ),

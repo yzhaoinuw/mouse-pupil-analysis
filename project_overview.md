@@ -89,6 +89,21 @@ unrelated PyPI distribution and must not be claimed here.
 ### 9. `mouse_pupil_analysis/unet.py`
 
 - Defines the segmentation model used by inference and training.
+- Experimental `--eye-segmentation` training uses two overlapping sigmoid output
+  channels in the fixed order `[pupil, eye]`, sharing the encoder and decoder.
+  Geometry still reads only the encoder bottleneck. The loader detects one or
+  two output channels from checkpoint weights; old pupil filters and circle
+  weights can initialize the joint model while its eye filter starts fresh.
+- Reviewed eye targets live in each session's `eye_masks/`. The existing-frame
+  editor workflow uses paired JSONs in `images/` and
+  `training/regenerate_masks.py` to update both derived mask types. The historical
+  `training/import_eye_labels.py` retains strict migration checks. Missing/uncertain eyes are excluded from loss
+  and metrics; known closed openings are empty masks. Paired augmentation keeps
+  both channels aligned. Training/CV record the opt-in mode and eye-loss weight.
+- Joint inference returns separate eye probability/mask arrays, conditional eye
+  area CSV columns, cyan outlines, and binary eye-mask exports. Eye thresholding
+  is independent (initial default 0.5), excludes padding, and never clips pupils.
+  No eye-trained checkpoint is packaged by this experimental branch.
 
 ### 10. `mouse_pupil_analysis/logging_utils.py`
 
@@ -101,6 +116,11 @@ unrelated PyPI distribution and must not be claimed here.
 - `training/run_train.py` is the short command-line and direct-run entry point; private
   `training/_trainer.py` owns training, evaluation, and run-artifact implementation.
 - The trainer supports fresh training or lower-rate weight fine-tuning. A manifest validation holdout drives checkpoint selection and threshold calibration; normal training requires one. An all-labeled recipe instead trains every valid pair with fixed settings. `training/review_folds.py` renders the automatic session grouping, its pupil-size/lighting summaries, and validates manual whole-session reassignment.
+- Normal training and CV commands supervise both segmentation and geometry by
+  default. `--no-geometry-loss` saves a mask-only checkpoint. Legacy mask weights
+  can initialize joint training; full checkpoints retain both heads when enabled.
+  Older recipes and Python `TrainingConfig` calls retain their mask-only default
+  unless geometry was explicitly enabled. New CV recipes record the choice.
 
 ### 12. `media/`
 
@@ -252,11 +272,14 @@ mouse-pupil-analysis/
 |  |- velocity_frames/
 |- labeled_frames/            (local, gitignored)
 |  |- <session>/
-|     |- images/
-|     |- masks/
+|     |- images/             (PNG + editable Labelme JSON)
+|     |- masks/              (pupil targets)
+|     |- eye_masks/          (eye-opening targets)
 |     |- uncertain/          (optional; excluded from segmentation training)
 |- training_data_split.json
-|- folds/                   (generated, gitignored)
+|- folds/                   (generated linked browsing views, gitignored)
+|- frames_to_label/         (new intake only, gitignored)
+|- data_archived/           (retired data layouts and annotation sources, gitignored)
 |- .github/workflows/ci.yml
 |- pyproject.toml
 |- README.md
@@ -292,6 +315,23 @@ Active, package-facing files:
 
 Active local/developer scripts:
 
+- `scripts/run_loss_experiment.py` compares fresh BCE and BCE-plus-soft-Dice
+  attention U-Nets on an unchanged manifest fold, with input hashes, per-session
+  metrics, negative-mask diagnostics, and raw-mask galleries under ignored
+  `checkpoints_exp/`. Normal training still defaults to BCE.
+- `scripts/meye/run_comparison.py` is the local pretrained-mask comparison helper;
+  `scripts/meye/README.md` maps its inputs and artifacts. Downloaded MEYE models,
+  upstream snapshots, isolated dependencies, and outputs remain together under
+  ignored `results/meye_pilot_2026-10-22/`, outside the installed package.
+- `scripts/meye/predict_images.py` runs the downloaded MEYE checkpoints on all original
+  PNGs in `images_test/`, writing model-specific overlays and raw masks under ignored
+  `images_test_prediction/`. `scripts/audit_test_sessions.py` compares those input
+  recordings with the split manifest, labeled pool, and materialized folds.
+- `scripts/meye/finetune.py` adapts the mouse-only MEYE pupil output using the
+  manifest and labeled pool. Local weights/logs/split records stay under
+  `checkpoints_exp/`; `scripts/meye/checkpoint_io.py` restores the experimental
+  `.pt` weights into the original HDF5 architecture. The package U-Net and its
+  training entry points remain separate.
 - `training/run_train.py`
 - `training/run_cross_validation.py`
 - `training/prepare_splits.py`
@@ -305,14 +345,31 @@ Active local/developer scripts:
 
 Local/generated surfaces to treat carefully:
 
+- `data/meye/zenodo_4488164/` holds the ignored public MEYE dataset archive,
+  original Zenodo metadata, and local inspection artifacts. This external source
+  remains separate from `labeled_frames/` and `training_data_split.json`.
+- `images_test/` contains local test input images plus historical result/preview
+  folders. Model-specific prediction folders belong in `images_test_prediction/`,
+  under `unet_attention/`, `meye_mouse_2025/`, or `meye_published_2022/`. Direct-run
+  U-Net examples use this destination; the CLI still honors `--output_mask_dir`.
 - `images_test_*`, `images_*_result`, `predicted_masks_*`, `predictions_test/`, and `results/` are local analysis outputs.
-- Root `labeled_frames/` holds the local labeled pool, one directory per recording session,
-  each with `images/` and `masks/`; an optional `uncertain/` archive is deliberately ignored
-  by segmentation training. It is gitignored, as is the derived `folds/`.
-  `training_data_split.json`
-  records the grouped, stratified fold assignment and *is* committed, so it is the only part
-  of the fold-assignment record that survives a fresh clone. The `sample_data/` versions of both are
-  intentionally tracked fixtures.
+- Root `labeled_frames/` is the single active pool. Each session's `images/`
+  contains PNGs and editable Labelme JSONs; sibling `masks/` and `eye_masks/` are
+  derived targets. `uncertain/` is excluded from training. Regenerate existing
+  targets with `training/regenerate_masks.py`; new-session imports preserve their
+  JSON masters beside the imported images. The accepted pool has 615 paired
+  targets across 25 sessions, including 18 approved pupil updates.
+- Root `training_data_split.json` owns session/fold assignments and is tracked.
+  Root `folds/` is an optional Windows junction-based view into the same active
+  files; training reads the pool and split record directly. No duplicate image
+  storage is needed for this browsing view. `sample_data/` remains the separate
+  deliberately tracked portable fixture.
+- `data_archived/2026-11-25_before_consolidation/` holds the retired original pool,
+  physical fold copies, legacy `images_train/`, `images_validation/`, their masks,
+  old extraction sources, and the finished eye-labeling workspace. Those original
+  JSONs are preserved, but active editing uses the consolidated pool.
+- Root `frames_to_label/` is new intake only. Root `data/` holds external/reference
+  inputs (including MEYE), not another active pupil training pool.
 - `checkpoints_exp/` holds experimental training checkpoints.
 - `videos/` holds local source recordings used for frame extraction, so this folder remains
   source-only. Recommender outputs and retained labeling queues live under `frames_to_label/`,

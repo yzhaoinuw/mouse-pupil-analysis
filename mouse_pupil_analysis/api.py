@@ -44,6 +44,7 @@ class AnalysisConfig:
     output_mask_dir: Path | None = None
     batch_size: int = 32
     pred_thresh: float | None = None
+    eye_thresh: float = 0.5
     prefer_central_component: bool = False  # Compatibility override for the deprecated CLI flag.
     prefer_geometry_component: bool | None = None
     show_all_heads: bool = False
@@ -79,6 +80,8 @@ class AnalysisConfig:
             raise ValueError("Specify only one of video_path or image_dir, not both.")
         if self.pred_thresh is not None and not 0 < self.pred_thresh < 1:
             raise ValueError("pred_thresh must be between 0 and 1.")
+        if not 0 < self.eye_thresh < 1:
+            raise ValueError("eye_thresh must be between 0 and 1.")
         if self.acquisition_fps is not None and self.acquisition_fps <= 0:
             raise ValueError("acquisition_fps must be positive.")
         if self.num_workers is not None and self.num_workers < 0:
@@ -199,6 +202,7 @@ def run_analysis(config: AnalysisConfig) -> AnalysisResult:
         checkpoint,
         image_frames,
         pred_thresh=prediction_threshold,
+        eye_thresh=config.eye_thresh,
         batch_size=config.batch_size,
         num_workers=config.num_workers,
         prefer_central_component=config.prefer_central_component,
@@ -211,6 +215,8 @@ def run_analysis(config: AnalysisConfig) -> AnalysisResult:
                 prediction.image_name,
                 prediction.estimated_pupil_diameter,
                 prediction.pupil_diameter_input_pixels,
+                prediction.eye_area_model_pixels,
+                prediction.eye_area_input_pixels,
             )
         )
         segmentation_accumulator.add(prediction)

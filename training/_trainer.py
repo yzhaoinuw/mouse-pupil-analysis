@@ -12,7 +12,7 @@ import hashlib
 import json
 import math
 import random
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, replace
 from pathlib import Path
 
 import cv2
@@ -117,8 +117,25 @@ class TrainingConfig:
     device: str = "auto"
     edge_obstruction_probability: float = 0.0
     rotation_override: tuple[float, float] | None = None
+    # Preserve existing Python callers; the user-facing CLI enables this by default.
+    geometry_loss: bool = False
+    eye_segmentation: bool = False
+    eye_loss_weight: float = 1.0
 
     def __post_init__(self) -> None:
+        if not isinstance(self.eye_segmentation, bool):
+            raise ValueError("eye_segmentation must be true or false.")
+        if (
+            not isinstance(self.eye_loss_weight, (int, float))
+            or isinstance(self.eye_loss_weight, bool)
+            or not math.isfinite(self.eye_loss_weight)
+            or self.eye_loss_weight <= 0
+        ):
+            raise ValueError("eye_loss_weight must be finite and positive.")
+        if self.eye_segmentation and self.edge_obstruction_probability:
+            raise ValueError("Eye segmentation does not support the edge-obstruction experiment.")
+        if not isinstance(self.geometry_loss, bool):
+            raise ValueError("geometry_loss must be true or false.")
         if self.rotation_override is not None:
             degrees, probability = self.rotation_override
             if not 0 < degrees <= 180 or not 0 <= probability <= 1:
@@ -192,6 +209,9 @@ class ValidationReport:
     balanced_iou: float
     size_iou: dict[str, float | None]
     low_circularity_iou: float | None
+    eye_iou: float | None = None
+    eye_dice: float | None = None
+    eye_labeled_images: int = 0
 
 
 class BCESoftDiceLoss(nn.Module):
@@ -214,9 +234,34 @@ class BCESoftDiceLoss(nn.Module):
         return bce + dice_loss
 
 
+class JointSegmentationLoss(nn.Module):
+    """Independent pupil/eye losses; an all-negative sentinel denotes an unknown eye."""
+
+    def __init__(self, pupil_loss: nn.Module, eye_weight: float):
+        super().__init__()
+        self.pupil_loss = pupil_loss
+        self.eye_weight = eye_weight
+
+    def forward(self, logits: torch.Tensor, targets: torch.Tensor) -> torch.Tensor:
+        pupil, eye, _ = self.components(logits, targets)
+        return pupil + self.eye_weight * eye
+
+    def components(self, logits: torch.Tensor, targets: torch.Tensor):
+        """Expose task means so validation can aggregate each labeled population."""
+        if logits.shape != targets.shape or logits.shape[1] != 2:
+            raise ValueError("Joint segmentation requires aligned [pupil, eye] channels.")
+        pupil = self.pupil_loss(logits[:, :1], targets[:, :1])
+        known = (targets[:, 1] >= 0).flatten(1).all(dim=1)
+        if not known.any():
+            return pupil, logits[:, 1].sum() * 0, 0
+        eye = self.pupil_loss(logits[known, 1:2], targets[known, 1:2])
+        return pupil, eye, int(known.sum())
+
+
 def make_criterion(config: TrainingConfig) -> nn.Module:
     """Construct the configured training/validation loss; BCE remains the default."""
-    return BCESoftDiceLoss() if config.loss == "bce_dice" else nn.BCEWithLogitsLoss()
+    base = BCESoftDiceLoss() if config.loss == "bce_dice" else nn.BCEWithLogitsLoss()
+    return JointSegmentationLoss(base, config.eye_loss_weight) if config.eye_segmentation else base
 
 
 def make_split_datasets(
@@ -240,9 +285,10 @@ def make_split_datasets(
             )
     else:
         train, validation = data_splits.fold_paths(manifest, config.fold, config.data_root)
+    options = {"segment_eye": True} if config.eye_segmentation else {}
     return (
-        SegmentationDataset(train[0], train[1], augment=True),
-        SegmentationDataset(validation[0], validation[1], augment=False),
+        SegmentationDataset(train[0], train[1], augment=True, **options),
+        SegmentationDataset(validation[0], validation[1], augment=False, **options),
     )
 
 
@@ -264,7 +310,19 @@ def make_all_labeled_dataset(config: TrainingConfig) -> SegmentationDataset:
             mask_paths.extend(masks)
     if not image_paths:
         raise FileNotFoundError(f"No paired images and masks found under {labeled_frames_dir}.")
-    return SegmentationDataset(image_paths, mask_paths, augment=True)
+    options = {"segment_eye": True} if config.eye_segmentation else {}
+    return SegmentationDataset(image_paths, mask_paths, augment=True, **options)
+
+
+def _check_eye_training(config: TrainingConfig, dataset) -> None:
+    if config.eye_segmentation and hasattr(dataset, "eye_mask_paths"):
+        count = sum(path.is_file() for path in dataset.eye_mask_paths)
+        if not count:
+            raise ValueError(
+                "The training split has no reviewed eye masks. Import eye labels "
+                "from training sessions before enabling --eye-segmentation."
+            )
+        print(f"Reviewed eye targets in training: {count}/{len(dataset)} (others ignored).")
 
 
 def split_description(config: TrainingConfig) -> str:
@@ -372,6 +430,18 @@ def evaluate_thresholds(
         raise ValueError("At least one threshold candidate is required.")
     if metric not in SELECTION_METRICS:
         raise ValueError(f"metric must be one of {', '.join(SELECTION_METRICS)}.")
+    eye_iou = eye_dice = None
+    eye_count = 0
+    if probabilities.shape[1] == 2 and targets.shape[1] == 2:
+        known = (targets[:, 1] >= 0).flatten(1).all(dim=1)
+        eye_count = int(known.sum())
+        if eye_count:
+            eye_scores = per_image_overlap_scores(
+                probabilities[known, 1:2], targets[known, 1:2], 0.5
+            )
+            eye_iou, eye_dice = (float(score.mean()) for score in eye_scores)
+    # Model selection and pupil threshold calibration keep their original meaning.
+    probabilities, targets = probabilities[:, :1], targets[:, :1]
     diameters = _target_diameters(targets)
     size_labels = size_bin_labels(diameters, tiny_max_diameter, large_min_diameter)
     low_circularity = _low_circularity_targets(targets, low_circularity_cutoff)
@@ -400,6 +470,9 @@ def evaluate_thresholds(
                 balanced_iou=float(np.mean(represented_bin_scores)),
                 size_iou=size_iou,
                 low_circularity_iou=low_circularity_iou,
+                eye_iou=eye_iou,
+                eye_dice=eye_dice,
+                eye_labeled_images=eye_count,
             )
         )
 
@@ -454,6 +527,43 @@ def initial_learning_rate(config: TrainingConfig) -> float:
     )
 
 
+def _geometry_config(config: TrainingConfig, geometry_head: bool | None) -> TrainingConfig:
+    """Honor the original experiment keyword as an override of the new setting."""
+    return config if geometry_head is None else replace(config, geometry_loss=geometry_head)
+
+
+def _build_training_model(config: TrainingConfig, device: torch.device) -> UNet:
+    """Reuse compatible weights and add or remove only the optional circle head."""
+    model_type = GeometryUNet if config.geometry_loss else UNet
+    channels = 2 if config.eye_segmentation else 1
+    if config.finetune_checkpoint is None:
+        return model_type(use_attention=config.use_attention, out_channels=channels).to(device)
+
+    previous = load_unet_checkpoint(Path(config.finetune_checkpoint), device)
+    if (
+        isinstance(previous, GeometryUNet) == config.geometry_loss
+        and previous.outc.out_channels == channels
+    ):
+        return previous
+    model = model_type(use_attention=previous.use_attention, out_channels=channels).to(device)
+    weights = previous.state_dict()
+    if previous.outc.out_channels != channels:
+        adapted = model.state_dict()
+        for key in ("outc.weight", "outc.bias"):
+            adapted[key][0] = weights[key][0]
+            weights[key] = adapted[key]
+    if config.geometry_loss:
+        missing, unexpected = model.load_state_dict(weights, strict=False)
+        if unexpected or any(not key.startswith("geometry_head.") for key in missing):
+            raise ValueError("Checkpoint has incompatible segmentation weights.")
+    else:
+        # Do not ship an unsupervised geometry head that could steer inference.
+        model.load_state_dict(
+            {key: value for key, value in weights.items() if not key.startswith("geometry_head.")}
+        )
+    return model
+
+
 def run_header(
     config: TrainingConfig,
     training_examples: int,
@@ -470,6 +580,10 @@ def run_header(
         "training_examples": training_examples,
         "training_mode": training_mode(config),
         "device_used": None if device is None else device.type,
+        "geometry_head": config.geometry_loss,
+        "geometry_loss_weight": GEOMETRY_LOSS_WEIGHT if config.geometry_loss else 0.0,
+        "segmentation_channels": ["pupil", "eye"] if config.eye_segmentation else ["pupil"],
+        "eye_prediction_threshold": 0.5 if config.eye_segmentation else None,
     }
 
 
@@ -529,8 +643,15 @@ def _write_metadata(
         "macro_dice": report.macro_dice,
         "size_iou": report.size_iou,
         "low_circularity_iou": report.low_circularity_iou,
+        "eye_iou": report.eye_iou,
+        "eye_dice": report.eye_dice,
+        "eye_labeled_images": report.eye_labeled_images,
+        "eye_prediction_threshold": 0.5 if config.eye_segmentation else None,
         "learning_rate": learning_rate,
+        "segmentation_channels": ["pupil", "eye"] if config.eye_segmentation else ["pupil"],
         "config": _jsonable_config(config),
+        "geometry_head": config.geometry_loss,
+        "geometry_loss_weight": GEOMETRY_LOSS_WEIGHT if config.geometry_loss else 0.0,
     }
     path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
 
@@ -544,6 +665,8 @@ def _collect_validation(
     model.eval()
     total_loss = 0.0
     total_images = 0
+    total_eye_loss = 0.0
+    total_eye_images = 0
     probability_batches = []
     target_batches = []
     with torch.no_grad():
@@ -551,12 +674,19 @@ def _collect_validation(
             images, masks = images.to(device), masks.to(device)
             logits = model(images)
             batch_size = len(images)
-            total_loss += criterion(logits, masks).item() * batch_size
+            if isinstance(criterion, JointSegmentationLoss):
+                pupil_loss, eye_loss, eye_count = criterion.components(logits, masks)
+                total_loss += pupil_loss.item() * batch_size
+                total_eye_loss += eye_loss.item() * eye_count
+                total_eye_images += eye_count
+            else:
+                total_loss += criterion(logits, masks).item() * batch_size
             total_images += batch_size
             probability_batches.append(torch.sigmoid(logits).cpu())
             target_batches.append(masks.cpu())
     return (
-        total_loss / total_images,
+        total_loss / total_images
+        + (criterion.eye_weight * total_eye_loss / total_eye_images if total_eye_images else 0.0),
         torch.cat(probability_batches),
         torch.cat(target_batches),
     )
@@ -594,18 +724,19 @@ def evaluate_checkpoint(
     return val_loss, report
 
 
-def run_all_labeled_training(config: TrainingConfig, *, geometry_head: bool = False) -> Path:
+def run_all_labeled_training(config: TrainingConfig, *, geometry_head: bool | None = None) -> Path:
     """Train every labeled session with a CV-generated fixed configuration."""
     if not config.train_all_labeled_frames:
         raise ValueError("run_all_labeled_training needs train_all_labeled_frames=True.")
-    if geometry_head and (config.finetune_checkpoint is not None or config.loss != "bce"):
-        raise ValueError("The geometry refit requires scratch training with BCE.")
+    config = _geometry_config(config, geometry_head)
+    geometry_head = config.geometry_loss
 
     random.seed(config.seed)
     np.random.seed(config.seed)
     torch.manual_seed(config.seed)
 
     train_dataset = make_all_labeled_dataset(config)
+    _check_eye_training(config, train_dataset)
     split = split_description(config)
     print(f"Fold assignment: {split}")
 
@@ -617,12 +748,8 @@ def run_all_labeled_training(config: TrainingConfig, *, geometry_head: bool = Fa
         pin_memory=device.type == "cuda",
     )
     learning_rate = initial_learning_rate(config)
-    if geometry_head:
-        model = GeometryUNet(use_attention=config.use_attention).to(device)
-    elif config.finetune_checkpoint is None:
-        model = UNet(use_attention=config.use_attention).to(device)
-    else:
-        model = load_unet_checkpoint(Path(config.finetune_checkpoint), device)
+    model = _build_training_model(config, device)
+    config = replace(config, use_attention=model.use_attention)
 
     run_dir = _prepare_run_dir(config)
     checkpoint_path = run_dir / "all_data.pth"
@@ -705,22 +832,22 @@ def run_all_labeled_training(config: TrainingConfig, *, geometry_head: bool = Fa
         ),
         "checkpoint_sha256": file_sha256(checkpoint_path),
         "config": _jsonable_config(config),
+        "segmentation_channels": ["pupil", "eye"] if config.eye_segmentation else ["pupil"],
+        "eye_prediction_threshold": 0.5 if config.eye_segmentation else None,
         **geometry_metadata,
     }
     metadata_path.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
     print(f"All-labeled weights: {checkpoint_path}")
+    if geometry_head:
+        print(f"Geometry weights: {geometry_path}")
     print(f"Training metadata: {metadata_path}")
     return checkpoint_path
 
 
-def run_training(config: TrainingConfig, *, geometry_head: bool = False) -> Path:
+def run_training(config: TrainingConfig, *, geometry_head: bool | None = None) -> Path:
     """Run training and return the stable path holding the best model weights."""
-    if geometry_head and (
-        config.train_all_labeled_frames or config.finetune_checkpoint or config.loss != "bce"
-    ):
-        raise ValueError(
-            "Geometry experiments require validation-backed scratch training with BCE."
-        )
+    config = _geometry_config(config, geometry_head)
+    geometry_head = config.geometry_loss
     if config.train_all_labeled_frames:
         return run_all_labeled_training(config)
 
@@ -729,6 +856,7 @@ def run_training(config: TrainingConfig, *, geometry_head: bool = False) -> Path
     torch.manual_seed(config.seed)
 
     train_dataset, val_dataset = make_split_datasets(config)
+    _check_eye_training(config, train_dataset)
     rotation_transform = None
     if config.rotation_override is not None:
         rotation_transform = train_dataset.affine_pair
@@ -762,12 +890,8 @@ def run_training(config: TrainingConfig, *, geometry_head: bool = False) -> Path
     )
 
     learning_rate = initial_learning_rate(config)
-    if geometry_head:
-        model = GeometryUNet(use_attention=config.use_attention).to(device)
-    elif config.finetune_checkpoint is None:
-        model = UNet(use_attention=config.use_attention).to(device)
-    else:
-        model = load_unet_checkpoint(Path(config.finetune_checkpoint), device)
+    model = _build_training_model(config, device)
+    config = replace(config, use_attention=model.use_attention)
 
     run_dir = _prepare_run_dir(config)
     checkpoint_path = run_dir / "best.pth"

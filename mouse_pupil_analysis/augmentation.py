@@ -224,7 +224,7 @@ def random_zoom_translate_pil(
 
     # zoom out: random placement (translation + padding jitter)
     canvas_img = Image.new("L", (target_size, target_size), color=fill_img)
-    canvas_mask = Image.new("L", (target_size, target_size), color=fill_mask)
+    canvas_mask = Image.new(mask.mode, (target_size, target_size), color=fill_mask)
 
     max_left = target_size - new_size
     max_top = target_size - new_size
@@ -263,7 +263,7 @@ def random_pad_and_crop_pil(
     new_h = h + pad_t + pad_b
 
     padded_img = Image.new("L", (new_w, new_h), color=fill_img)
-    padded_mask = Image.new("L", (new_w, new_h), color=fill_mask)
+    padded_mask = Image.new(mask.mode, (new_w, new_h), color=fill_mask)
     padded_img.paste(img, (pad_l, pad_t))
     padded_mask.paste(mask, (pad_l, pad_t))
 
@@ -287,6 +287,7 @@ class SegmentationDataset(Dataset):
         target_size=MODEL_IMAGE_SIZE,
         scale_range=(0.85, 1.15),
         max_pad=12,
+        segment_eye=False,
     ):
         if len(image_paths) != len(mask_paths):
             raise ValueError(
@@ -299,6 +300,12 @@ class SegmentationDataset(Dataset):
         self.target_size = target_size
         self.scale_range = scale_range
         self.max_pad = max_pad
+        self.segment_eye = segment_eye
+        self.eye_mask_paths = (
+            [Path(path).parent.parent / "eye_masks" / Path(path).name for path in mask_paths]
+            if segment_eye
+            else []
+        )
 
         self.pil_to_tensor = transforms.PILToTensor()
 
@@ -343,6 +350,17 @@ class SegmentationDataset(Dataset):
         img = resize_with_pad(img, target_size=self.target_size, resample=Image.BILINEAR)
 
         mask = Image.open(self.mask_paths[idx]).convert("L")
+        eye_known = self.segment_eye and self.eye_mask_paths[idx].is_file()
+        if self.segment_eye:
+            eye = (
+                Image.open(self.eye_mask_paths[idx]).convert("L")
+                if eye_known
+                else Image.new("L", mask.size)
+            )
+            if eye.size != mask.size:
+                raise ValueError(f"Eye and pupil mask sizes differ: {self.mask_paths[idx]}")
+            # Pack both labels so every random spatial transform is identical.
+            mask = Image.merge("RGB", (mask, eye, Image.new("L", mask.size)))
         mask = resize_with_pad(mask, target_size=self.target_size, resample=Image.NEAREST)
 
         if self.augment:
@@ -380,5 +398,9 @@ class SegmentationDataset(Dataset):
 
         mask = self.pil_to_tensor(mask).float()
         mask = (mask > 0).float()  # ensure {0,1}
+        if self.segment_eye:
+            mask = mask[:2]
+            if not eye_known:
+                mask[1] = -1  # Unreviewed/uncertain targets are not empty-eye negatives.
 
         return img, mask

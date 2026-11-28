@@ -374,6 +374,15 @@ be grouped when preparing new training data.
 
 Follow the [training guide][training].
 
+For local data, `labeled_frames/<session>/images/` holds both images and editable
+Labelme JSONs; sibling `masks/` and `eye_masks/` hold training targets. `folds/`
+is a linked browsing view, `frames_to_label/` is new intake, and `data_archived/`
+contains retired copies. See the [folder map](training/README.md#1-organize-labeled-images).
+
+The experimental [pupil and eye workflow](training/README.md#experimental-pupil-and-eye-segmentation)
+adds an eye-opening mask using reviewed eye labels. It requires a jointly trained
+checkpoint; the packaged default continues to segment the pupil.
+
 ### What should I pass for `--acquisition_fps`?
 The rate your camera actually acquired at. Velocity mode derives timestamps from the
 source-frame index and this value, not from the frame rate stored in the video container,

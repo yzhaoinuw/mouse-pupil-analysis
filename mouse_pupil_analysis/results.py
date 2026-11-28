@@ -20,6 +20,8 @@ class DiameterRow(NamedTuple):
     image_name: str
     estimated_pupil_diameter: float
     pupil_diameter_input_pixels: float
+    eye_area_model_pixels: float | None = None
+    eye_area_input_pixels: float | None = None
 
 
 logger = logging.getLogger(__name__)
@@ -89,6 +91,8 @@ def build_analysis_table(
             "estimated_pupil_diameter": row.estimated_pupil_diameter,
             "pupil_diameter_input_pixels": row.pupil_diameter_input_pixels,
             "source_frame_index": source_index_by_name[row.image_name],
+            "eye_area_model_pixels": getattr(row, "eye_area_model_pixels", None),
+            "eye_area_input_pixels": getattr(row, "eye_area_input_pixels", None),
         }
         for row in results
     ]
@@ -114,6 +118,7 @@ def build_analysis_table(
             ordered_segmentation["quality_reason"].fillna("").astype(str)
         )
         output_dataframe = ordered_segmentation[DIAMETER_COLUMNS].reset_index(drop=True)
+        _append_eye_areas(output_dataframe, result_dataframe)
         frame_numbers = result_dataframe["source_frame_index"].to_numpy(dtype=int) + 1
         return output_dataframe, frame_numbers
 
@@ -126,9 +131,17 @@ def build_analysis_table(
         ordered_tracking["pupil_visibility"] = [
             pupil_visibility(row) for row in ordered_tracking.to_dict(orient="records")
         ]
-    output_dataframe = ordered_tracking[VELOCITY_COLUMNS]
+    output_dataframe = ordered_tracking[VELOCITY_COLUMNS].copy()
+    _append_eye_areas(output_dataframe, result_dataframe)
     frame_numbers = ordered_tracking["source_frame_index"].to_numpy(dtype=int) + 1
     return output_dataframe, frame_numbers
+
+
+def _append_eye_areas(output: pd.DataFrame, results: pd.DataFrame) -> None:
+    if results["eye_area_model_pixels"].notna().any():
+        areas = results.set_index("image_name")
+        for name in ("eye_area_model_pixels", "eye_area_input_pixels"):
+            output[name] = output["image_name"].map(areas[name])
 
 
 def write_analysis_outputs(

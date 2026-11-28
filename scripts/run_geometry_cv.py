@@ -263,7 +263,9 @@ def main():
         },
     )
     recipe = all_labeled_training_config(summary, results, config, trainer)
-    write_json(output / "training_config.json", {**recipe, "geometry_head": True})
+    write_json(
+        output / "training_config.json", {**recipe, "geometry_head": True, "geometry_loss": True}
+    )
     print(f"Complete CV. Refit recipe: {recipe['max_epochs']} epochs, threshold {threshold:g}.")
 
 

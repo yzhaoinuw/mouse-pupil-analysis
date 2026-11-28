@@ -7,6 +7,29 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- Accept closed/uncertain eye marker shapes as well as image flags during eye
+  import, and tolerate numerical round-off at image borders without accepting
+  genuinely out-of-image polygons.
+- Avoid an intermittent CPU square-root accuracy issue in experimental geometry
+  gating, keeping its numerical tests strict. Shipped inference is unaffected.
+
+### Added
+
+- Active-session mask regeneration from editable JSONs, with a dry-run check;
+  new-session intake preserves the JSONs beside imported images.
+- Experimental joint pupil/eye segmentation with overlapping masks, optional
+  `--eye-segmentation` training/CV, and independent eye-loss weighting. Unreviewed
+  eye labels are ignored. Existing checkpoints can initialize the extra channel.
+- Eye-label import for existing sessions without changing pupil masks or fold
+  assignments. Joint checkpoints expose eye areas, cyan eye outlines, and binary
+  eye masks at inference, with an independent `--eye-thresh` setting.
+- Joint segmentation and geometry training/fine-tuning through `--geometry-loss`
+  (on by default for normal training and cross-validation commands), with
+  `--no-geometry-loss` for mask-only output. Older checkpoints and saved recipes
+  remain supported; legacy mask checkpoints can gain a new geometry head.
+
 ## [0.4.1] - 2026-11-11
 
 ### Added
