@@ -234,12 +234,18 @@ def test_unknown_eye_targets_have_zero_gradient_but_known_empty_eyes_train():
 
 
 @pytest.mark.parametrize("geometry", [False, True])
-def test_checkpoint_upgrade_and_downgrade_preserve_the_pupil_and_geometry(tmp_path, geometry):
+@pytest.mark.parametrize("split_eye_decoder", [False, True])
+def test_checkpoint_upgrade_and_downgrade_preserve_the_pupil_and_geometry(
+    tmp_path, geometry, split_eye_decoder
+):
     old = (GeometryUNet if geometry else UNet)(use_attention=False).eval()
     source = tmp_path / "old.pth"
     torch.save(old.state_dict(), source)
     config = trainer.TrainingConfig(
-        finetune_checkpoint=source, geometry_loss=geometry, eye_segmentation=True
+        finetune_checkpoint=source,
+        geometry_loss=geometry,
+        eye_segmentation=True,
+        split_eye_decoder=split_eye_decoder,
     )
     joint = trainer._build_training_model(config, torch.device("cpu")).eval()
     x = torch.rand(2, 1, 148, 148)
@@ -253,8 +259,17 @@ def test_checkpoint_upgrade_and_downgrade_preserve_the_pupil_and_geometry(tmp_pa
     torch.save(joint.state_dict(), path)
     loaded = load_unet_checkpoint(path, torch.device("cpu"))
     assert loaded.outc.out_channels == 2
+    assert (loaded.eye_conv2 is not None) == split_eye_decoder
+    with torch.no_grad():
+        torch.testing.assert_close(loaded(x), joint(x))
     restored = trainer._build_training_model(
-        replace(config, finetune_checkpoint=path, eye_segmentation=False), torch.device("cpu")
+        replace(
+            config,
+            finetune_checkpoint=path,
+            eye_segmentation=False,
+            split_eye_decoder=False,
+        ),
+        torch.device("cpu"),
     ).eval()
     with torch.no_grad():
         torch.testing.assert_close(restored(x), joint(x)[:, :1])
@@ -272,7 +287,10 @@ def test_eye_metrics_exclude_unreviewed_frames_and_do_not_change_pupil_calibrati
     assert report.eye_iou == 1 and report.eye_labeled_images == 1
 
 
-def test_joint_training_updates_both_segmentation_channels_and_inference_exports_eyes(tmp_path):
+@pytest.mark.parametrize("split_eye_decoder", [False, True])
+def test_joint_training_updates_both_segmentation_channels_and_inference_exports_eyes(
+    tmp_path, split_eye_decoder
+):
     image, _ = make_pool(tmp_path)
     config = trainer.TrainingConfig(
         labeled_frames_dir=tmp_path / "labeled_frames",
@@ -280,6 +298,7 @@ def test_joint_training_updates_both_segmentation_channels_and_inference_exports
         train_all_labeled_frames=True,
         eye_segmentation=True,
         geometry_loss=True,
+        split_eye_decoder=split_eye_decoder,
         max_epochs=1,
         batch_size=1,
         device="cpu",
@@ -402,10 +421,13 @@ def test_validation_checkpoint_and_packaging_retain_eye_provenance(tmp_path, mon
     assert load_unet_checkpoint(path, torch.device("cpu")).outc.out_channels == 2
 
 
-def test_cv_eye_settings_round_trip_through_refit_recipe(tmp_path):
+@pytest.mark.parametrize("split_eye_decoder", [False, True])
+def test_cv_eye_settings_round_trip_through_refit_recipe(tmp_path, split_eye_decoder):
     summary = tmp_path / "summary.json"
     summary.write_text("{}")
-    config = trainer.TrainingConfig(eye_segmentation=True, eye_loss_weight=0.3)
+    config = trainer.TrainingConfig(
+        eye_segmentation=True, eye_loss_weight=0.3, split_eye_decoder=split_eye_decoder
+    )
     metadata = {
         "best_epoch": 5,
         "prediction_threshold": 0.6,
@@ -418,7 +440,9 @@ def test_cv_eye_settings_round_trip_through_refit_recipe(tmp_path):
     path.write_text(json.dumps(recipe))
     restored, _ = run_train._training_config(path, tmp_path / "labeled_frames", None)
     assert restored.eye_segmentation and restored.eye_loss_weight == 0.3
+    assert restored.split_eye_decoder == split_eye_decoder
     disabled, _ = run_train._training_config(
         path, tmp_path / "labeled_frames", None, eye_segmentation_override=False
     )
     assert not disabled.eye_segmentation
+    assert not disabled.split_eye_decoder

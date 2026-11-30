@@ -246,6 +246,7 @@ def load_unet_checkpoint(checkpoint_path: Path, device: torch.device) -> UNet:
 
     use_attention = any(key.startswith("att.") for key in state_dict)
     has_geometry = any(key.startswith("geometry_head.") for key in state_dict)
+    split_eye_decoder = any(key.startswith("eye_conv2.") for key in state_dict)
     model_type = GeometryUNet if has_geometry else UNet
     output_weight = state_dict.get("outc.weight")
     if (
@@ -256,7 +257,11 @@ def load_unet_checkpoint(checkpoint_path: Path, device: torch.device) -> UNet:
         raise ValueError(
             "Checkpoint is not compatible: expected one pupil channel or [pupil, eye] channels."
         )
-    model = model_type(use_attention=use_attention, out_channels=output_weight.shape[0])
+    model = model_type(
+        use_attention=use_attention,
+        out_channels=output_weight.shape[0],
+        split_eye_decoder=split_eye_decoder,
+    )
     try:
         model.load_state_dict(state_dict)
     except RuntimeError as error:

@@ -121,10 +121,15 @@ class TrainingConfig:
     geometry_loss: bool = False
     eye_segmentation: bool = False
     eye_loss_weight: float = 1.0
+    split_eye_decoder: bool = False
 
     def __post_init__(self) -> None:
         if not isinstance(self.eye_segmentation, bool):
             raise ValueError("eye_segmentation must be true or false.")
+        if not isinstance(self.split_eye_decoder, bool):
+            raise ValueError("split_eye_decoder must be true or false.")
+        if self.split_eye_decoder and not self.eye_segmentation:
+            raise ValueError("split_eye_decoder requires eye segmentation.")
         if (
             not isinstance(self.eye_loss_weight, (int, float))
             or isinstance(self.eye_loss_weight, bool)
@@ -533,25 +538,34 @@ def _geometry_config(config: TrainingConfig, geometry_head: bool | None) -> Trai
 
 
 def _build_training_model(config: TrainingConfig, device: torch.device) -> UNet:
-    """Reuse compatible weights and add or remove only the optional circle head."""
+    """Reuse compatible weights when changing the segmentation or geometry heads."""
     model_type = GeometryUNet if config.geometry_loss else UNet
     channels = 2 if config.eye_segmentation else 1
+    decoder_options = {"out_channels": channels, "split_eye_decoder": config.split_eye_decoder}
     if config.finetune_checkpoint is None:
-        return model_type(use_attention=config.use_attention, out_channels=channels).to(device)
+        return model_type(use_attention=config.use_attention, **decoder_options).to(device)
 
     previous = load_unet_checkpoint(Path(config.finetune_checkpoint), device)
+    previous_split = previous.eye_conv2 is not None
     if (
         isinstance(previous, GeometryUNet) == config.geometry_loss
         and previous.outc.out_channels == channels
+        and previous_split == config.split_eye_decoder
     ):
         return previous
-    model = model_type(use_attention=previous.use_attention, out_channels=channels).to(device)
+    model = model_type(use_attention=previous.use_attention, **decoder_options).to(device)
     weights = previous.state_dict()
     if previous.outc.out_channels != channels:
         adapted = model.state_dict()
         for key in ("outc.weight", "outc.bias"):
             adapted[key][0] = weights[key][0]
             weights[key] = adapted[key]
+    if config.split_eye_decoder and not previous_split:
+        weights.update(
+            {f"eye_{key}": value for key, value in weights.items() if key.startswith("conv2.")}
+        )
+    elif previous_split and not config.split_eye_decoder:
+        weights = {key: value for key, value in weights.items() if not key.startswith("eye_conv2.")}
     if config.geometry_loss:
         missing, unexpected = model.load_state_dict(weights, strict=False)
         if unexpected or any(not key.startswith("geometry_head.") for key in missing):

@@ -90,10 +90,11 @@ unrelated PyPI distribution and must not be claimed here.
 
 - Defines the segmentation model used by inference and training.
 - Experimental `--eye-segmentation` training uses two overlapping sigmoid output
-  channels in the fixed order `[pupil, eye]`, sharing the encoder and decoder.
-  Geometry still reads only the encoder bottleneck. The loader detects one or
-  two output channels from checkpoint weights; old pupil filters and circle
-  weights can initialize the joint model while its eye filter starts fresh.
+  channels in the fixed order `[pupil, eye]`. The decoder is shared by default.
+  `--split-eye-decoder` gives the masks separate full-resolution refinement
+  blocks. Geometry still reads the encoder bottleneck. The loader detects the
+  output channels and decoder layout from checkpoint weights. Existing pupil
+  filters and circle weights can initialize the joint model.
 - Reviewed eye targets live in each session's `eye_masks/`. The existing-frame
   editor workflow uses paired JSONs in `images/` and
   `training/regenerate_masks.py` to update both derived mask types. The historical

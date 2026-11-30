@@ -6,8 +6,8 @@ Use this file only for active follow-ups and decisions. Historical evidence belo
 ## Currently Hot
 
 - [Eye segmentation and decoder sharing](#eye-segmentation-and-decoder-sharing) —
-  joint four-fold CV and the 615-frame refit are complete on
-  `experiment/eye-label`. Review the `images_test/` batch.
+  the late decoder split improved tiny pupils across seeds. The shared
+  decoder leads on eye masks and slightly on pupil IoU after circle selection.
 - [CPU soft-gating reliability](#cpu-soft-gating-reliability) — local workaround
   and strict numerical tests pass; verify on Linux CI with the next code push.
 - [Targeted user failure cases](#targeted-user-failure-cases) — collect examples
@@ -31,7 +31,8 @@ Status: the root `labeled_frames/` is the single active pool, with 615 image/JSO
 pairs across 25 sessions, 615 pupil masks (18 approved corrections), and 615 eye
 masks (593 positive, 22 empty). The older versioned eye dataset was promoted here
 on 2026-11-25 after the maintainer requested consolidation. Geometry remains at
-the encoder bottleneck; decoder sharing is deferred.
+the encoder bottleneck. Moving geometry into the decoder remains a separate
+experiment.
 
 - Editable masters are `labeled_frames/<session>/images/*.json`, beside their PNGs.
   Masks are derived into sibling `masks/` and `eye_masks/`. After edits run
@@ -59,6 +60,24 @@ the encoder bottleneck; decoder sharing is deferred.
   the lavender confidence tint and dashed white outlines for rejected pupil
   blobs. Inspect closed and nearly closed eyes and visible-pupil failures.
   Use recordings outside the training pool for independent evaluation.
+- The matched `--split-eye-decoder` screen is complete for all four seed-0
+  folds and both seed-1 repeat folds (1 and 0). Tiny-pupil IoU at 0.5 rose
+  from 0.428 to 0.529 in the four-fold comparison and from 0.475 to 0.555
+  in the repeat. After calibrated circle selection, equal-session visible
+  pupil IoU moved from 0.653 to 0.649 and from 0.600 to 0.596, respectively.
+  Open-eye IoU fell in both comparisons. Keep the split as an experiment.
+  See the Nov. 29 work log and `checkpoints_exp/pupil_eye_split_decoder_2026-11-29/`.
+- The selector comparison favored a fallback that keeps the highest-mean-score
+  component when the circle rejects all components and that mean is at least
+  0.65. At saved thresholds, it cut shared-model visible-pupil misses from
+  42 to 28 in four folds and 32 to 10 on the seed-1 repeat. The split also
+  improved. False pupils on reviewed empty targets stayed at baseline counts.
+  Validate on independent recordings before proposing a default change.
+  See `checkpoints_exp/pupil_selector_2026-11-29/` and the Nov. 29 work log.
+- Review wide-opening area errors on fold 0 and the large false eye areas on
+  closed `HQL103_sleep260521_010` frames before choosing another architecture
+  or refit. Train a pupil/geometry control on the current targets if a causal
+  comparison against pupil-only segmentation is needed.
 - Historical provenance/audits remain in `labeled_frames/dataset_manifest.json`
   and `checkpoints_exp/`. The archived source path map is recorded there. Active
   instructions and folder map are in `training/README.md`.

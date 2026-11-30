@@ -166,6 +166,8 @@ def build_packaged_metadata(run_metadata: dict, validation_note: str = "") -> di
             eye_loss_weight=float(config.get("eye_loss_weight", 1.0)),
             eye_prediction_threshold=0.5,
         )
+        if config.get("split_eye_decoder", False):
+            packaged["training"]["split_eye_decoder"] = True
     return {key: packaged[key] for key in PACKAGED_KEYS}
 
 
@@ -268,6 +270,8 @@ def build_all_labeled_packaged_metadata(
             eye_loss_weight=float(config.get("eye_loss_weight", 1.0)),
             eye_prediction_threshold=0.5,
         )
+        if config.get("split_eye_decoder", False):
+            packaged["training"]["split_eye_decoder"] = True
     return {key: packaged[key] for key in PACKAGED_KEYS}
 
 

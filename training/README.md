@@ -176,6 +176,7 @@ python training\run_train.py --checkpoint_dir checkpoints_exp\mask_only --no-geo
 | `--geometry-loss` / `--no-geometry-loss` | On for normal runs | Enable joint segmentation/circle training or save a mask-only model. When loading a saved recipe, keep its recorded setting unless this flag overrides it. |
 | `--eye-segmentation` / `--no-eye-segmentation` | Off, or the saved recipe setting | Train independent pupil and eye masks using reviewed eye labels. Geometry stays at the encoder bottleneck. |
 | `--eye-loss-weight` | `1.0`, or the saved recipe setting | Weight the eye loss separately from pupil segmentation. |
+| `--split-eye-decoder` / `--no-split-eye-decoder` | Off, or the saved recipe setting | Train separate full-resolution pupil and eye refinement blocks when eye segmentation is enabled. |
 
 </details>
 
@@ -261,6 +262,12 @@ still come only from the pupil channel and use the existing encoder bottleneck.
 Pupil IoU continues to select checkpoints and calibrate the pupil threshold;
 metadata reports eye IoU/Dice at a fixed 0.5 threshold and the number of reviewed
 validation eyes, or null metrics when none are available.
+
+Add `--split-eye-decoder` alongside `--eye-segmentation` to compare separate
+`148 × 148` refinement blocks against the shared decoder. Both masks still use
+the same encoder, upsampling, and skip features. The bottleneck attention and
+geometry head use the same settings as the shared-decoder run. A complete CV
+recipe records the decoder setting for the all-labeled refit.
 
 All 615 current frames now have reviewed eye targets. Full grouped CV should
 train from scratch and compare both variants on the same accepted pupil labels

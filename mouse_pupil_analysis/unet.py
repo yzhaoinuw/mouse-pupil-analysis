@@ -5,6 +5,8 @@ Created on Sun Sep 28 00:43:33 2025
 @author: yzhao
 """
 
+from copy import deepcopy
+
 import torch
 import torch.nn as nn
 
@@ -44,8 +46,12 @@ class SpatialAttention(nn.Module):
 
 
 class UNet(nn.Module):
-    def __init__(self, in_channels=1, out_channels=1, use_attention=False):
+    def __init__(
+        self, in_channels=1, out_channels=1, use_attention=False, *, split_eye_decoder=False
+    ):
         super().__init__()
+        if split_eye_decoder and out_channels != 2:
+            raise ValueError("A split eye decoder requires [pupil, eye] outputs.")
         self.use_attention = use_attention
 
         self.inc = DoubleConv(in_channels, 32)
@@ -59,7 +65,11 @@ class UNet(nn.Module):
         self.conv1 = DoubleConv(128, 64)
         self.up2 = nn.ConvTranspose2d(64, 32, kernel_size=2, stride=2)
         self.conv2 = DoubleConv(64, 32)
-        self.outc = nn.Conv2d(32, out_channels, kernel_size=1)
+        # Each output sees its own final features, with the same weight shape as
+        # the shared classifier. Copy the refinement block to match initialization.
+        self.eye_conv2 = deepcopy(self.conv2) if split_eye_decoder else None
+        groups = 2 if split_eye_decoder else 1
+        self.outc = nn.Conv2d(32 * groups, out_channels, kernel_size=1, groups=groups)
 
     def _encode(self, x):
         x1 = self.inc(x)
@@ -75,8 +85,11 @@ class UNet(nn.Module):
         x = self.up1(x3)
         x = self.conv1(torch.cat([x, x2], dim=1))
         x = self.up2(x)
-        x = self.conv2(torch.cat([x, x1], dim=1))
-        return self.outc(x)
+        features = torch.cat([x, x1], dim=1)
+        pupil_features = self.conv2(features)
+        if self.eye_conv2 is None:
+            return self.outc(pupil_features)
+        return self.outc(torch.cat([pupil_features, self.eye_conv2(features)], dim=1))
 
     def forward(self, x):
         return self._decode(*self._encode(x))

@@ -12,8 +12,14 @@ from mouse_pupil_analysis.unet import UNet
 class GeometryUNet(UNet):
     """Add a circle head to the bottleneck of the 148-square U-Net."""
 
-    def __init__(self, *, use_attention: bool, out_channels: int = 1):
-        super().__init__(use_attention=use_attention, out_channels=out_channels)
+    def __init__(
+        self, *, use_attention: bool, out_channels: int = 1, split_eye_decoder: bool = False
+    ):
+        super().__init__(
+            use_attention=use_attention,
+            out_channels=out_channels,
+            split_eye_decoder=split_eye_decoder,
+        )
         # Preserve the mask-only run's RNG stream for shuffling and augmentation.
         with torch.random.fork_rng(devices=[]):
             self.geometry_head = nn.Sequential(

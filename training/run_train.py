@@ -65,6 +65,12 @@ def _build_cli_parser() -> argparse.ArgumentParser:
         help="Weight for reviewed eye targets (default: 1, or the recipe setting).",
     )
     parser.add_argument(
+        "--split-eye-decoder",
+        action=argparse.BooleanOptionalAction,
+        default=None,
+        help="Give pupil and eye separate full-resolution refinement blocks.",
+    )
+    parser.add_argument(
         "--geometry-loss",
         action=argparse.BooleanOptionalAction,
         default=None,
@@ -81,6 +87,7 @@ def _training_config(
     geometry_loss_override: bool | None = None,
     eye_segmentation_override: bool | None = None,
     eye_loss_weight_override: float | None = None,
+    split_eye_decoder_override: bool | None = None,
 ) -> tuple[trainer.TrainingConfig, bool]:
     """Load the cross-validation hand-off recipe for all-labeled training."""
     config_path = Path(config_path).resolve()
@@ -106,6 +113,11 @@ def _training_config(
     learning_rate_key = (
         "finetune_learning_rate" if finetune_checkpoint is not None else "scratch_learning_rate"
     )
+    split_eye_decoder = payload.get("split_eye_decoder", False)
+    if split_eye_decoder_override is not None:
+        split_eye_decoder = split_eye_decoder_override
+    elif eye_segmentation_override is False:
+        split_eye_decoder = False
     config = trainer.TrainingConfig(
         labeled_frames_dir=labeled_frames_dir,
         checkpoint_dir=checkpoint_dir,
@@ -130,6 +142,7 @@ def _training_config(
             if eye_loss_weight_override is None
             else eye_loss_weight_override
         ),
+        split_eye_decoder=split_eye_decoder,
         **{learning_rate_key: learning_rate},
     )
     return config, geometry_loss
@@ -166,6 +179,7 @@ def main(argv: list[str] | None = None) -> int:
             args.geometry_loss,
             args.eye_segmentation,
             args.eye_loss_weight,
+            args.split_eye_decoder,
         )
     else:
         manifest = labeled_frames_dir.parent / prepare_splits.TRAINING_DATA_SPLIT_FILENAME
@@ -183,6 +197,7 @@ def main(argv: list[str] | None = None) -> int:
             geometry_loss=True if args.geometry_loss is None else args.geometry_loss,
             eye_segmentation=bool(args.eye_segmentation),
             eye_loss_weight=1.0 if args.eye_loss_weight is None else args.eye_loss_weight,
+            split_eye_decoder=bool(args.split_eye_decoder),
         )
     trainer.run_training(config)
     return 0

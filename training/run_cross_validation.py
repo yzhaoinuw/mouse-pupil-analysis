@@ -126,6 +126,9 @@ def all_labeled_training_config(summary: Path, results: list[dict], config, trai
         "eye_loss_weight": selected_config.get(
             "eye_loss_weight", getattr(config, "eye_loss_weight", 1.0)
         ),
+        "split_eye_decoder": selected_config.get(
+            "split_eye_decoder", getattr(config, "split_eye_decoder", False)
+        ),
         "geometry_loss": selected_config.get(
             "geometry_loss", getattr(config, "geometry_loss", False)
         ),
@@ -192,7 +195,14 @@ def main(argv: list[str] | None = None) -> int:
         help="Train pupil and eye masks; missing eye labels are ignored.",
     )
     parser.add_argument("--eye-loss-weight", type=float, default=1.0)
+    parser.add_argument(
+        "--split-eye-decoder",
+        action="store_true",
+        help="Give pupil and eye separate full-resolution refinement blocks.",
+    )
     args = parser.parse_args(argv)
+    if args.split_eye_decoder and not args.eye_segmentation:
+        parser.error("--split-eye-decoder requires --eye-segmentation.")
     labeled_frames_dir = args.labeled_frames_dir.resolve()
     if labeled_frames_dir.name != "labeled_frames":
         parser.error(
@@ -253,6 +263,7 @@ def main(argv: list[str] | None = None) -> int:
             geometry_loss=args.geometry_loss,
             eye_segmentation=args.eye_segmentation,
             eye_loss_weight=args.eye_loss_weight,
+            split_eye_decoder=args.split_eye_decoder,
             batch_size=8,
             max_epochs=CV_MAX_EPOCHS,
             early_stopping_patience=CV_EARLY_STOPPING_PATIENCE,
