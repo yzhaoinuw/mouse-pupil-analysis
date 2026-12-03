@@ -10,6 +10,7 @@ from pathlib import Path
 from runpy import run_path
 
 import numpy as np
+import pandas as pd
 import pytest
 from PIL import Image
 
@@ -68,3 +69,28 @@ def test_demo_overlay_uses_original_frame_and_darkens_high_confidence(make_gif):
     np.testing.assert_array_equal(rgb[2, 10], [0, 255, 255])
     np.testing.assert_array_equal(rgb[8, 14], [0, 170, 170])
     assert np.all(rgb[4, 6] < rgb[4, 2])
+
+
+def test_square_demo_frame_spans_plot_stack(make_gif, tmp_path):
+    table = pd.DataFrame(
+        {
+            "frame_number": [1, 2],
+            "estimated_pupil_diameter": [30, 32],
+            "pupil_center_x": [140, 142],
+            "pupil_center_y": [75, 76],
+            "eye_aspect_ratio": [0.4, 0.5],
+        }
+    )
+    frame = np.full((156, 284, 3), 150, dtype=np.uint8)
+    path = tmp_path / "demo.gif"
+    make_gif["create_demo_gif"](table, [frame, frame], path, 5.0, 0.525)
+    with Image.open(path) as gif:
+        black = np.asarray(gif.convert("RGB")).max(axis=2) == 0
+
+    # Find the black padding bands on the left and the plot spines on the right.
+    image_rows = np.flatnonzero(black[:, 15:75].all(axis=1))
+    plot_rows = np.flatnonzero(black[:, 500:800].all(axis=1))
+    top, bottom = image_rows[[0, -1]]
+    np.testing.assert_allclose([top, bottom], plot_rows[[0, -1]], atol=1, rtol=0)
+    image_width = black[top, :350].sum()
+    assert abs(image_width - (bottom - top + 1)) <= 1

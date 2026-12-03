@@ -4,6 +4,18 @@ Prepend new session notes to the top of this file. The live log holds at most th
 
 ## 2026-12-03
 
+### Restore the square README demo panel (Codex, GPT-6, effort and token budget not exposed)
+
+- The maintainer asked to preserve the previous square layout with the eye
+  panel as tall as the plots. Pad the native overlay with black so the square
+  contains the full source frame, and align it with the plot stack.
+- Verification:
+  - Rebuilt the 90-frame GIF with `media/make_gif.py`. On every frame the
+    panel was square within one pixel and its edges matched the plot stack
+    within one pixel. Inspected the first, middle, and last frames.
+  - Ruff and Black passed. Pytest passed 273 tests in the main run and both
+    Labelme import tests with a short system temp path.
+
 ### Fix the beta demo after README review (Codex, GPT-6, effort and token budget not exposed)
 
 - The branch README loaded the GIF from `main` through a hard-coded link.

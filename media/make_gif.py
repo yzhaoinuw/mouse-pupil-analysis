@@ -56,6 +56,15 @@ def demo_confidence_colors(encoded: np.ndarray) -> np.ndarray:
     return CONFIDENCE_CMAP((encoded.astype(float) - 1) / 254, bytes=True)[:, :3]
 
 
+def pad_demo_frame(image: np.ndarray) -> np.ndarray:
+    """Center the entire source frame inside a square without resampling."""
+    height, width = image.shape[:2]
+    size = max(height, width)
+    top = (size - height) // 2
+    left = (size - width) // 2
+    return np.pad(image, ((top, size - height - top), (left, size - width - left), (0, 0)))
+
+
 def render_demo_overlay(
     original: Image.Image,
     confidence: np.ndarray,
@@ -333,7 +342,8 @@ def create_demo_gif(
     eye_axis = figure.add_subplot(trace_grid[3, 0], sharex=diameter_axis)
     trace_axes = (diameter_axis, center_axis, eye_axis)
 
-    image_display = image_axis.imshow(images[0])
+    square_frames = [pad_demo_frame(image) for image in images]
+    image_display = image_axis.imshow(square_frames[0])
     image_title = image_axis.set_title("", fontsize=11)
     image_axis.axis("off")
     confidence_axis = image_axis.inset_axes([0.08, -0.105, 0.42, 0.035])
@@ -456,7 +466,7 @@ def create_demo_gif(
         current_slice = slice(0, frame_index + 1)
         current_frame = frame_numbers[frame_index]
 
-        image_display.set_array(images[frame_index])
+        image_display.set_array(square_frames[frame_index])
         image_title.set_text(f"Frame {int(current_frame)}")
 
         diameter_line.set_data(frame_numbers[current_slice], diameters[current_slice])
@@ -494,6 +504,15 @@ def create_demo_gif(
             eye_ratio_dot,
             *cursor_lines,
         ]
+
+    update(0)
+    figure.canvas.draw()
+    figure.set_layout_engine("none")
+    # Match the square panel to the top and bottom spines of the plot stack.
+    bottom = eye_axis.get_position().y0
+    height = diameter_axis.get_position().y1 - bottom
+    width = height * figure.get_figheight() / figure.get_figwidth()
+    image_axis.set_position([image_axis.get_position().x0, bottom, width, height])
 
     animation = FuncAnimation(
         figure,
