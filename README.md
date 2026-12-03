@@ -5,7 +5,7 @@
 
 ![Pupil analysis pipeline demo][demo]
 
-*The beta demo overlays the pupil mask, center, and eye outline on the original frames. Darker purple indicates higher pupil confidence. The traces show pupil diameter, center, and eye height divided by width.*
+*The beta demo overlays the pupil mask, center, and eye outline. Darker purple indicates higher pupil confidence. The traces show pupil diameter, center, and eye height divided by width.*
 
 Measure mouse pupil diameter, track its center, and estimate velocity from videos
 or PNG frames, with quality checks for each frame. A trained U-Net is included

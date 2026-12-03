@@ -56,13 +56,13 @@ def demo_confidence_colors(encoded: np.ndarray) -> np.ndarray:
     return CONFIDENCE_CMAP((encoded.astype(float) - 1) / 254, bytes=True)[:, :3]
 
 
-def pad_demo_frame(image: np.ndarray) -> np.ndarray:
-    """Center the entire source frame inside a square without resampling."""
+def crop_demo_frame(image: np.ndarray) -> np.ndarray:
+    """Take a centered square from the source frame without resampling."""
     height, width = image.shape[:2]
-    size = max(height, width)
-    top = (size - height) // 2
-    left = (size - width) // 2
-    return np.pad(image, ((top, size - height - top), (left, size - width - left), (0, 0)))
+    size = min(height, width)
+    top = (height - size) // 2
+    left = (width - size) // 2
+    return image[top : top + size, left : left + size]
 
 
 def render_demo_overlay(
@@ -342,7 +342,7 @@ def create_demo_gif(
     eye_axis = figure.add_subplot(trace_grid[3, 0], sharex=diameter_axis)
     trace_axes = (diameter_axis, center_axis, eye_axis)
 
-    square_frames = [pad_demo_frame(image) for image in images]
+    square_frames = [crop_demo_frame(image) for image in images]
     image_display = image_axis.imshow(square_frames[0])
     image_title = image_axis.set_title("", fontsize=11)
     image_axis.axis("off")

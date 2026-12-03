@@ -4,6 +4,18 @@ Prepend new session notes to the top of this file. The live log holds at most th
 
 ## 2026-12-03
 
+### Fill the square demo panel with the eye frame (Codex, GPT-6, effort and token budget not exposed)
+
+- The maintainer clarified that the eye image should fill the aligned square.
+  Use a centered 156 × 156 crop of the source overlays. The original frame
+  is wider than the crop and the eye outline can extend past either side.
+- Verification:
+  - Rebuilt the GIF with `media/make_gif.py`. Confirmed that each of the 90
+    frames fills the aligned panel and retains the pupil center. The crop
+    trims the outer ends of the eye outline in 79 frames.
+  - Ruff and Black passed. Pytest passed 273 tests in the main run and both
+    Labelme import tests with a short system temp path.
+
 ### Restore the square README demo panel (Codex, GPT-6, effort and token budget not exposed)
 
 - The maintainer asked to preserve the previous square layout with the eye

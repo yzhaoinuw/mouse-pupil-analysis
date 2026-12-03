@@ -85,12 +85,15 @@ def test_square_demo_frame_spans_plot_stack(make_gif, tmp_path):
     path = tmp_path / "demo.gif"
     make_gif["create_demo_gif"](table, [frame, frame], path, 5.0, 0.525)
     with Image.open(path) as gif:
-        black = np.asarray(gif.convert("RGB")).max(axis=2) == 0
+        rgb = np.array(gif.convert("RGB"))
 
-    # Find the black padding bands on the left and the plot spines on the right.
-    image_rows = np.flatnonzero(black[:, 15:75].all(axis=1))
+    # The gray frame must fill the square, including the rows aligned with the spines.
+    frame_color = rgb[260, 100]
+    filled = (rgb == frame_color).all(axis=2)
+    black = rgb.max(axis=2) == 0
+    image_rows = np.flatnonzero(filled[:, 15:75].all(axis=1))
     plot_rows = np.flatnonzero(black[:, 500:800].all(axis=1))
     top, bottom = image_rows[[0, -1]]
     np.testing.assert_allclose([top, bottom], plot_rows[[0, -1]], atol=1, rtol=0)
-    image_width = black[top, :350].sum()
+    image_width = filled[top, :350].sum()
     assert abs(image_width - (bottom - top + 1)) <= 1

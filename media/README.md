@@ -30,8 +30,8 @@ conda activate pupil_tracking
 
 Use the installed beta and a directory of consecutive source frames. The
 helper runs the beta's normal analysis and draws the mask, center, and eye
-outline on the original frames. The GIF fits each full frame into a square
-panel aligned with the plots. Darker purple indicates higher pupil confidence.
+outline on the original frames. The GIF uses a centered square crop aligned
+with the plots. Darker purple indicates higher pupil confidence.
 
 ```python
 from pathlib import Path
