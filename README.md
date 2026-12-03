@@ -56,40 +56,7 @@ To save confidence overlays on the original images:
 run-pupil-analysis --video_path data/mouse1.avi --output_mask_dir data/predicted_masks_mouse1
 ```
 
-The model has [two heads](project_overview.md#model-architecture-overview).
-The commands above already use both heads together by default with the packaged model.
-The CLI uses circle-overlap selection when geometry weights are present.
-
-<details>
-<summary>Show the geometry prediction and discarded pupil blobs</summary>
-
-Save a combined diagnostic overlay using the packaged model:
-
-```bash
-run-pupil-analysis \
-  --image_dir movie_frames/ \
-  --output_mask_dir results/all_heads/ \
-  --show-all-heads \
-  --mask_transparency 0.35
-```
-
-The overlay shows the retained pupil in its usual yellow-orange-red confidence
-colors, the segmentation-derived pupil center, and the cyan eye outline when
-available. The diagnostic view adds the yellow geometry circle and center and
-thin white dashed outlines for discarded pupil blobs. All marks use the same
-full-image resize and padding as the model input.
-
-`--show-all-heads` changes the overlay while measurements use the retained pupil
-mask.
-
-Custom checkpoints can be supplied with `--checkpoint`. Legacy mask-only
-checkpoints still support ordinary inference, but cannot show a geometry output.
-For custom training output named `all_data_geometry.pth`, threshold calibration
-is read from `all_data.json` in the same directory. Use `--pred_thresh` to override it.
-
-</details>
-
-To track the pupil center and its speed:
+### Track pupil center and speed
 
 ```bash
 run-pupil-analysis \
@@ -107,6 +74,8 @@ run-pupil-analysis \
 > Video frames are sampled at 5 fps by default; velocity mode analyzes every encoded frame
 > instead. Inference uses CUDA when available.
 
+### Command-line reference
+
 <details>
   <summary>Show all command-line options</summary>
 
@@ -119,18 +88,19 @@ run-pupil-analysis \
   | `--output_mask_dir` | Save one overlay PNG per frame showing the retained pupil, its center when measurable, and the eye outline when available. |
   | `--pred_thresh` | Override the pixel-confidence threshold with a value strictly between 0 and 1. The packaged model uses `0.525`. Custom checkpoints use their calibration metadata, then a threshold in the filename, then `0.7` as a fallback. Increase it to reduce foreground; decrease it to include more. |
   | `--eye-thresh` | Eye-mask probability threshold for joint pupil/eye checkpoints (default `0.5`). |
-  | `--show-all-heads` | Add the yellow geometry circle and center plus dashed white outlines of discarded pupil blobs. Requires `--output_mask_dir` and geometry weights. Changes overlays only. Also accepts `--show_all_heads`. |
+  | `--show-all-heads` | Add the model's yellow pupil circle and center. Dashed white outlines show regions excluded from the pupil measurement. Requires `--output_mask_dir` and geometry weights. Changes overlays only. Also accepts `--show_all_heads`. |
   | `--mask_transparency` | Blend weight of the heatmap color over the source image in overlays (default `0.05`). Higher values are more saturated. |
   | `--extraction_fps` | Frames per second to extract from the video (default `5`). If extracting at this rate would exceed `--max_frames`, the rate is automatically reduced so that `--max_frames` frames are extracted. |
   | `--max_frames` | Cap on frames extracted from a video (default `10000`). Useful for long recordings. |
   | `--calculate_velocity` | Analyze every encoded source frame and append pupil-center, speed, and segmentation-quality fields and plot panels to the analysis outputs. |
   | `--acquisition_fps` | Actual experimental sampling rate used for timestamps and velocity. Required with `--image_dir` in velocity mode; defaults to the video header rate for video input. |
-  | `--checkpoint` | Path to a custom model checkpoint. Defaults to the packaged checkpoint with the highest IoU encoded in its filename. |
+  | `--checkpoint` | Path to a custom model checkpoint. Defaults to the packaged model. |
   | `--batch_size` | Inference batch size (default `32`). |
   | `--num_workers` | Dataloader worker processes (default: up to 4, capped by CPU count). Use `0` to load frames in the main process, which is often faster for short recordings. |
 </details>
 
-To extract PNG frames from a video without analyzing them:
+### Extract frames
+
 ```bash
 extract-frames --video_path data/mouse1.avi --out_dir data/frames_mouse1
 ```
@@ -328,11 +298,10 @@ confidence overlays and look at them:
 run-pupil-analysis --video_path movie.avi --output_mask_dir movie_overlays
 ```
 
-Ordinary overlays shade the retained pupil pixels, from yellow (just over the
-threshold) through orange to red (near-certain). Use `--show-all-heads` to add
-the predicted circle and dashed white outlines around discarded blobs. Inference normally
-uses the calibration stored with the checkpoint. If the mask spills past the pupil, override it with a higher
-`--pred_thresh`; if it catches only part of the pupil, try a lower value.
+Ordinary overlays shade the retained pupil pixels from yellow just above the
+threshold through orange to red at high confidence. Inference normally uses
+the calibration stored with the checkpoint. If the mask spills past the pupil,
+try a higher `--pred_thresh`. If it catches only part of the pupil, try a lower value.
 
 The packaged model was trained on 615 labeled pairs with auxiliary pupil center
 and radius supervision. It predicts the visible-pupil mask at a calibrated
@@ -348,7 +317,7 @@ diagnostics without a rejection or warning threshold. A narrow visible sliver ma
 be marked `partially_visible_or_uncertain`; a fully hidden pupil is not reconstructed.
 
 If a prediction still looks wrong, [report a failure case][failure-report] with
-the original frame, an all-head overlay, the software version, the command and
+the original frame, an overlay, the software version, the command and
 any custom checkpoint, and a short description of the expected visible pupil.
 Keep the recording/session identifier and frame number so related examples can
 be grouped when preparing new training data.

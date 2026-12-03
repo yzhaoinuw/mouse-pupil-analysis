@@ -4,6 +4,16 @@ Prepend new session notes to the top of this file. The live log holds at most th
 
 ## 2026-12-02
 
+### Keep README usage focused on common commands (Codex, GPT-6, effort and token budget not exposed)
+
+- The maintainer flagged the prominent diagnostic foldout and the placement
+  of the general checkpoint option inside it. Give tracking a visible
+  heading and keep specialized overlay details in the CLI reference.
+- Verification:
+  - Checked the Markdown boundaries and confirmed that the tracking example
+    sits outside the CLI reference foldout, which contains both overlay
+    diagnostics and checkpoint selection. `git diff --check` passed.
+
 ### Verify the eye-analysis changes for branch delivery (Codex, GPT-6, effort and token budget not exposed)
 
 - The maintainer requested a commit and push on `experiment/eye-label`.
