@@ -65,7 +65,6 @@ def test_video_analysis_writes_diameter_outputs(synthetic_video: Path, tmp_path:
     assert len(result.analysis_table) == FRAME_COUNT
     assert result.analysis_table["estimated_pupil_diameter"].notna().all()
     assert (result.analysis_table["estimated_pupil_diameter"] >= 0).all()
-    assert set(result.analysis_table["segmentation_status"]) <= {"valid", "warning", "invalid"}
 
     extracted = sorted((tmp_path / "frames").glob("*.png"))
     assert [path.name for path in extracted] == [
@@ -88,13 +87,12 @@ def test_velocity_mode_adds_tracking_columns_and_overlays(synthetic_video: Path,
     assert len(result.analysis_table) == FRAME_COUNT
     assert result.tracking_dataframe is not None
 
-    timestamps = result.analysis_table["timestamp_seconds"].to_numpy(dtype=float)
+    timestamps = result.analysis_table["timestamp"].to_numpy(dtype=float)
     np.testing.assert_allclose(timestamps, np.arange(FRAME_COUNT) / VIDEO_FPS)
 
-    assert set(result.analysis_table["tracking_status"]) <= {"valid", "warning", "invalid"}
     # Speed is undefined for the first frame; nothing precedes it.
-    assert result.analysis_table.loc[0, "speed_pixels_per_second"] in ("", None) or np.isnan(
-        float(result.analysis_table.loc[0, "speed_pixels_per_second"])
+    assert result.analysis_table.loc[0, "pupil_speed"] in ("", None) or np.isnan(
+        float(result.analysis_table.loc[0, "pupil_speed"])
     )
 
     overlays = sorted((tmp_path / "overlays").glob("*.png"))

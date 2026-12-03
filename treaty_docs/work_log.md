@@ -2,6 +2,38 @@
 
 Prepend new session notes to the top of this file. The live log holds at most the 5 most recent unique calendar dates; older groups rotate into `work_log_archive/`.
 
+## 2026-12-03
+
+### Report one pixel scale and one flag per mask (Codex, GPT-6, effort and token budget not exposed)
+
+- The maintainer asked to remove duplicate units and visibility categories from
+  the user-facing CSV. Use supplied-frame pixels for the diameter that users
+  already recognize by name. Report checks that actually fired in a single
+  pupil or eye flag. A zero measurement already indicates an empty mask.
+- The frame-scale diameter is `sqrt(4*n/(pi*sx*sy))`, where `n` is retained mask
+  pixel count and the two scales use the actual resized dimensions before padding.
+- Verification:
+  - Checked the exact columns in both joint-checkpoint CLI modes and reproduced
+    pupil diameter and eye area from mask counts and resize dimensions on three
+    nonsquare frames. Confirmed that the GIF loader reads both tracking CSV
+    layouts.
+  - Ruff and Black passed. Pytest passed 269 tests in the main run, both
+    corrected eye CSV assertions on rerun, and both Labelme import tests with
+    a short system temp path.
+
+### Use frame pixels and blob terminology in eye results (Codex, GPT-6, effort and token budget not exposed)
+
+- The maintainer found the two eye pixel scales and the use of "component"
+  confusing. Report one area in the supplied frame's pixel scale and use
+  "blob" for the count and multi-blob warning. Width and height still describe
+  the largest blob, and area covers all predicted eye pixels.
+- Verification:
+  - Confirmed the new column names in joint-checkpoint CLI CSVs in both
+    diameter and velocity modes. Compared the renamed fields with the prior
+    frame measurements on the same image and checked older offline review rows.
+  - `ruff check .` and `black --check .` passed. Pytest passed 271 tests in the
+    repo-local run and both Labelme import tests with a short system temp path.
+
 ## 2026-12-02
 
 ### Keep README usage focused on common commands (Codex, GPT-6, effort and token budget not exposed)

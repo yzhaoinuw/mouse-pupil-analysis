@@ -1,5 +1,6 @@
 """Eye supervision preserves pupil labels, split ownership, and legacy inference."""
 
+import csv
 import hashlib
 import json
 import random
@@ -319,17 +320,18 @@ def test_joint_training_updates_both_segmentation_channels_and_inference_saves_o
         output_mask_dir=tmp_path / "overlays",
         num_workers=0,
     )
-    assert "eye_area_input_pixels" in result.analysis_table
     assert list((tmp_path / "overlays").iterdir()) == [tmp_path / "overlays" / image.name]
-    assert result.analysis_table["eye_area_model_pixels"].iloc[0] >= 0
-    assert {
-        "eye_width_input_pixels",
-        "eye_height_input_pixels",
-        "eye_component_count",
+    assert result.analysis_table["estimated_eye_area"].iloc[0] >= 0
+    eye_columns = [
+        "estimated_eye_area",
+        "eye_width",
+        "eye_height",
         "eye_aspect_ratio",
-        "eye_segmentation_status",
-        "eye_quality_reason",
-    }.issubset(result.analysis_table.columns)
+        "eye_flag",
+    ]
+    assert result.analysis_table.columns.tolist()[-len(eye_columns) :] == eye_columns
+    with result.csv_path.open(newline="", encoding="utf-8") as csv_file:
+        assert next(csv.reader(csv_file)) == result.analysis_table.columns.tolist()
     assert result.plot_path.is_file()
 
 

@@ -46,9 +46,9 @@ The CSV must contain:
 
 - `image_name`
 - `estimated_pupil_diameter`
-- `center_x_pixels`
-- `center_y_pixels`
-- `speed_pixels_per_second`
+- `pupil_center_x`
+- `pupil_center_y`
+- `pupil_speed`
 
 Each `image_name` must also exist in the overlay folder. If the CSV additionally contains `tracking_status`, `raw_center_x_pixels`, `raw_center_y_pixels`, and `raw_speed_pixels_per_second`, the animation can show rejected estimates as dashed diagnostic segments.
 

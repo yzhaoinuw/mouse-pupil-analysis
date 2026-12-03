@@ -92,7 +92,7 @@ run-pupil-analysis \
   | `--mask_transparency` | Blend weight of the heatmap color over the source image in overlays (default `0.05`). Higher values are more saturated. |
   | `--extraction_fps` | Frames per second to extract from the video (default `5`). If extracting at this rate would exceed `--max_frames`, the rate is automatically reduced so that `--max_frames` frames are extracted. |
   | `--max_frames` | Cap on frames extracted from a video (default `10000`). Useful for long recordings. |
-  | `--calculate_velocity` | Analyze every encoded source frame and append pupil-center, speed, and segmentation-quality fields and plot panels to the analysis outputs. |
+  | `--calculate_velocity` | Analyze every encoded source frame and add the pupil center and speed. |
   | `--acquisition_fps` | Actual experimental sampling rate used for timestamps and velocity. Required with `--image_dir` in velocity mode; defaults to the video header rate for video input. |
   | `--checkpoint` | Path to a custom model checkpoint. Defaults to the packaged model. |
   | `--batch_size` | Inference batch size (default `32`). |
@@ -126,42 +126,36 @@ The result files contain:
 | File | Contents |
 |------|--------------|
 | `*_pupil_analysis.csv` | The per-frame table, columns below. |
-| `*_pupil_analysis.png` | Frame-indexed diameter plot with valid/warning/invalid points. Velocity mode adds center, speed, and a dedicated quality-control panel. |
+| `*_pupil_analysis.png` | Pupil diameter by frame, with flagged measurements highlighted. Velocity mode adds center and speed. |
 | Overlays in `--output_mask_dir` | Optional. The retained pupil is tinted yellow near the threshold, orange for intermediate confidence, and red for high confidence. The measured pupil center is cyan when accepted and yellow when rejected. Joint checkpoints add a cyan eye outline. |
 
-Segmentation visibility and quality are written for every run. Timestamp, center, speed,
-and `tracking_status` are added in velocity mode:
+Velocity mode adds timestamp, center, and speed.
 
 | Column | Meaning |
 |---|---|
 | `image_name` | Source image. The number in a generated name is the one-based source-frame index. |
-| `estimated_pupil_diameter` | Equivalent-circle diameter, `sqrt(4 / pi * area)`, in the 148 x 148 model image. |
-| `pupil_diameter_input_pixels` | The same diameter at the scale of the image you supplied. |
-| `pupil_visibility` | `visible`, `not_detected`, `uncertain`, or `partially_visible_or_uncertain`. Shape-based uncertainty does not claim to reconstruct a pupil hidden by the eyelid. |
-| `segmentation_status` | Diameter-only status: `valid`, `warning`, or `invalid`. |
-| `quality_reason` | Which check flagged or rejected the segmentation. |
-| `timestamp_seconds` | Derived from the source-frame index and `--acquisition_fps`. |
-| `center_x_pixels`, `center_y_pixels` | Pupil center in input-image pixels; x increases right, y increases down. |
-| `speed_pixels_per_second` | Center speed, in input-image pixels per second. |
-| `tracking_status` | `valid`, `warning`, or `invalid`. |
+| `estimated_pupil_diameter` | Diameter of a circle with the same area as the predicted pupil, in pixels of the supplied frame. Zero when the pupil mask is empty. |
+| `pupil_flag` | Post-checks that flagged a predicted pupil. Flags are `fragmented_mask`, `irregular_shape`, `touches_border`, and, in velocity mode, `abrupt_area_change`. Blank when there is no flag. |
+| `timestamp` | Time in seconds from the beginning of the recording, based on the source-frame index and `--acquisition_fps`. |
+| `pupil_center_x`, `pupil_center_y` | Pupil center in pixels of the supplied frame. X increases right and Y increases down. |
+| `pupil_speed` | Change in pupil center per second, in pixels per second. |
 
 Joint pupil/eye checkpoints also add eye measurements and an aspect-ratio panel
-to the plot.
+to the plot. Eye sizes use the pixels of the supplied frame.
 
 | Column | Meaning |
 |------|--------------|
-| `eye_area_model_pixels`, `eye_area_input_pixels` | Total eye-mask area across all components, in model and input-image square pixels. |
-| `eye_width_input_pixels`, `eye_height_input_pixels` | Width and height of the axis-aligned bounding box of the largest eye component by area, in input-image pixels. Both are zero when the eye mask is empty. |
-| `eye_component_count` | Number of connected eye components, including diagonally connected pixels in the same component. |
+| `estimated_eye_area` | Total area of all predicted eye blobs, in square pixels. Zero when the eye mask is empty. |
+| `eye_width`, `eye_height` | Width and height of the box around the largest eye blob, in pixels. Both are zero when the eye mask is empty. |
 | `eye_aspect_ratio` | Eye height divided by width. Blank when the eye mask is empty. |
-| `eye_segmentation_status`, `eye_quality_reason` | An empty mask is `invalid` with reason `empty_mask`. Multiple components give a `warning` with reason `multiple_components`. Ratios below 0.20 add `low_aspect_ratio`, and ratios above 1.50 add `high_aspect_ratio`. Unusually narrow or wide masks add `width_outlier`. Other frames are `valid`. |
+| `eye_flag` | `multiple_blobs` for separate patches of eye pixels, `low_aspect_ratio` below 0.20, `high_aspect_ratio` above 1.50, and `width_outlier` for unusual widths. Blank when there is no flag. |
 
 A low ratio can indicate near-closure. A high ratio can indicate an undersegmented
 or clipped mask, or an oblique view of the eye. Both are review thresholds for
 image-space measurements. A warning keeps the eye measurements available.
 Eye quality is reported independently of pupil quality.
 
-The width check uses at least 30 single-component frames with ratios from
+The width check uses at least 30 frames with a single eye blob and ratios from
 0.20 to 1.50 in the current run. It extends the 25th and 75th width percentiles
 by three interquartile ranges or 5% of the median width, whichever is larger.
 All measured widths are checked against that range. Normally the eye corners
@@ -197,8 +191,8 @@ result = analyze_video(
     output_mask_dir="data/masks_mouse1",
 )
 
-usable = result.analysis_table.query("tracking_status != 'invalid'")
-print(f"{len(usable)} of {len(result.analysis_table)} frames usable")
+tracked = result.analysis_table.dropna(subset=["pupil_center_x", "pupil_center_y"])
+print(f"{len(tracked)} of {len(result.analysis_table)} frames have a pupil center")
 ```
 
 To start from frames you already extracted, use `analyze_frames` instead:
@@ -220,7 +214,7 @@ result = analyze_frames(
 | `analysis_table` | The same compact table written to CSV, as a DataFrame. |
 | `csv_path`, `plot_path` | Locations of the written outputs. |
 | `prediction_threshold` | The explicit or checkpoint-calibrated threshold actually used. |
-| `segmentation_dataframe` | Detailed per-frame component and visibility evidence for every run. |
+| `segmentation_dataframe` | Detailed per-frame mask measurements and quality checks. |
 | `tracking_dataframe` | Detailed per-frame quality evidence in velocity mode, otherwise `None`. Retains raw centers, component areas, confidence, circularity, and temporal-area calculations that the compact table omits. |
 | `image_frames` | Frame metadata linking each image name to its source-frame index. |
 
@@ -311,10 +305,8 @@ Overlay PNGs show the entire input image resized with its aspect ratio preserved
 and padded to 148 x 148, matching the coordinates used for segmentation,
 geometry, and contours.
 
-`pupil_visibility` and the status/reason columns flag empty, border-touching, or
-low-circularity masks. Mean segmentation confidence remains in the detailed
-diagnostics without a rejection or warning threshold. A narrow visible sliver may
-be marked `partially_visible_or_uncertain`; a fully hidden pupil is not reconstructed.
+A zero diameter means the pipeline retained no pupil pixels. For a detected mask,
+check `pupil_flag` for shape, border, fragmentation, or abrupt size changes.
 
 If a prediction still looks wrong, [report a failure case][failure-report] with
 the original frame, an overlay, the software version, the command and
@@ -348,20 +340,23 @@ Only when the optics and working distance match, or after applying your own per-
 scale factor. Nothing reported here is calibrated, and converting to millimeters needs a
 scale factor this package cannot infer.
 
-Within the CSV, prefer `pupil_diameter_input_pixels`. It inverts the resize-and-pad geometry
-back to the scale of the image you supplied: the source video frame with `--video_path`, or
-whatever you prepared with `--image_dir`. `estimated_pupil_diameter` is measured in the
-148 x 148 model image, so it is not comparable across recordings that differ in resolution
-or cropping; it is kept for continuity with earlier results. If your frames were already
-148 x 148, the two columns are identical. Center and speed use the same input-image scale.
+### How is pupil diameter calculated?
 
-### Why are `center_x_pixels` and `speed_pixels_per_second` empty for some frames?
-Because the pipeline neither publishes nor interpolates values it cannot stand behind.
-Center and speed are empty when segmentation is rejected, and speed is additionally empty
-when either adjacent frame is invalid or when the two source frames are not consecutive. A
-`warning` frame remains usable, such as a fragmented mask that passes the other
-quality checks; `quality_reason` names the check that fired.
+Let `n` be the number of pixels in the retained pupil mask after inference.
+The software resizes the frame to a long side of 148 pixels and rounds the
+short side to a whole pixel before padding. Let `sx = resized_width / frame_width`
+and `sy = resized_height / frame_height`, using the resized dimensions before
+padding. The equivalent-circle diameter in frame pixels is
+`sqrt(4 * n / (pi * sx * sy))`. For example, resizing a 296 × 148 frame to
+148 × 74 halves both axes, so a 10-pixel diameter at that scale is 20 pixels
+in the supplied frame.
 
+### Why are pupil center or speed empty for some frames?
+
+The center is blank when the mask is empty or fails the shape or border check.
+Speed requires centers in two consecutive frames, so the first frame and gaps
+are blank. A fragmentation or abrupt area flag can still have a measured center
+and speed.
 
 ## Citation
 

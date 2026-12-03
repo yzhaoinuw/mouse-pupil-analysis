@@ -12,7 +12,6 @@ import pandas as pd
 from mouse_pupil_analysis.extract_frames import ExtractedFrame
 from mouse_pupil_analysis.eye_measurements import EyeOpening
 from mouse_pupil_analysis.plotting import plot_analysis
-from mouse_pupil_analysis.tracking import pupil_visibility
 
 
 class DiameterRow(NamedTuple):
@@ -21,6 +20,7 @@ class DiameterRow(NamedTuple):
     image_name: str
     estimated_pupil_diameter: float
     pupil_diameter_input_pixels: float
+    # Keep the positional area fields used by offline review callers.
     eye_area_model_pixels: float | None = None
     eye_area_input_pixels: float | None = None
     eye_opening: EyeOpening | None = None
@@ -37,39 +37,27 @@ _MIN_EYE_WIDTH_MARGIN_FRACTION = 0.05
 DIAMETER_COLUMNS = [
     "image_name",
     "estimated_pupil_diameter",
-    "pupil_diameter_input_pixels",
-    "pupil_visibility",
-    "segmentation_status",
-    "quality_reason",
+    "pupil_flag",
 ]
+
+_TRACKING_COLUMN_NAMES = {
+    "timestamp_seconds": "timestamp",
+    "center_x_pixels": "pupil_center_x",
+    "center_y_pixels": "pupil_center_y",
+    "speed_pixels_per_second": "pupil_speed",
+}
 
 VELOCITY_COLUMNS = [
-    "image_name",
-    "estimated_pupil_diameter",
-    "pupil_diameter_input_pixels",
-    "pupil_visibility",
-    "timestamp_seconds",
-    "center_x_pixels",
-    "center_y_pixels",
-    "speed_pixels_per_second",
-    "tracking_status",
-    "quality_reason",
+    *DIAMETER_COLUMNS[:-1],
+    *_TRACKING_COLUMN_NAMES.values(),
+    "pupil_flag",
 ]
 
-
-def tracking_status(tracking_dataframe: pd.DataFrame) -> pd.Series:
-    """Reduce detailed quality evidence to valid, warning, or invalid."""
-    valid = tracking_dataframe["segmentation_valid"].astype(bool)
-    reasons = tracking_dataframe["quality_reason"].fillna("").astype(str)
-    return pd.Series(
-        np.select(
-            [~valid, reasons.ne("")],
-            ["invalid", "warning"],
-            default="valid",
-        ),
-        index=tracking_dataframe.index,
-        dtype="object",
-    )
+_PUPIL_FLAG_NAMES = {
+    "low_component_dominance": "fragmented_mask",
+    "low_component_circularity": "irregular_shape",
+    "component_touches_border": "touches_border",
+}
 
 
 def build_analysis_table(
@@ -96,95 +84,78 @@ def build_analysis_table(
     result_rows = [
         {
             "image_name": row.image_name,
-            "estimated_pupil_diameter": row.estimated_pupil_diameter,
-            "pupil_diameter_input_pixels": row.pupil_diameter_input_pixels,
+            "estimated_pupil_diameter": row.pupil_diameter_input_pixels,
             "source_frame_index": source_index_by_name[row.image_name],
-            "eye_area_model_pixels": getattr(row, "eye_area_model_pixels", None),
-            "eye_area_input_pixels": getattr(row, "eye_area_input_pixels", None),
+            "estimated_eye_area": getattr(row, "eye_area_input_pixels", None),
             "eye_opening": getattr(row, "eye_opening", None),
         }
         for row in results
     ]
     result_dataframe = pd.DataFrame(result_rows).sort_values(
-        "source_frame_index",
-        kind="stable",
+        "source_frame_index", kind="stable", ignore_index=True
     )
 
-    if tracking_dataframe is None:
-        if segmentation_dataframe is None:
-            ordered_segmentation = result_dataframe.copy()
-            ordered_segmentation["pupil_visibility"] = "not_evaluated"
-            ordered_segmentation["segmentation_valid"] = True
-            ordered_segmentation["quality_reason"] = ""
-        else:
-            ordered_segmentation = (
-                segmentation_dataframe.set_index("image_name")
-                .loc[result_dataframe["image_name"]]
-                .reset_index()
+    output = result_dataframe[["image_name", "estimated_pupil_diameter"]].copy()
+    output["pupil_flag"] = ""
+    quality = tracking_dataframe if tracking_dataframe is not None else segmentation_dataframe
+    columns = DIAMETER_COLUMNS
+    if quality is not None:
+        ordered = quality.set_index("image_name").loc[output["image_name"]].reset_index(drop=True)
+        output["pupil_flag"] = (
+            ordered["quality_reason"]
+            .fillna("")
+            .astype(str)
+            .map(
+                lambda reasons: ";".join(
+                    _PUPIL_FLAG_NAMES.get(reason, reason)
+                    for reason in reasons.split(";")
+                    if reason != "empty_mask"
+                )
             )
-        ordered_segmentation["segmentation_status"] = tracking_status(ordered_segmentation)
-        ordered_segmentation["quality_reason"] = (
-            ordered_segmentation["quality_reason"].fillna("").astype(str)
         )
-        output_dataframe = ordered_segmentation[DIAMETER_COLUMNS].reset_index(drop=True)
-        _append_eye_measurements(output_dataframe, result_dataframe)
-        frame_numbers = result_dataframe["source_frame_index"].to_numpy(dtype=int) + 1
-        return output_dataframe, frame_numbers
+        if tracking_dataframe is not None:
+            for original, name in _TRACKING_COLUMN_NAMES.items():
+                output[name] = ordered[original]
+            columns = VELOCITY_COLUMNS
 
-    ordered_tracking = (
-        tracking_dataframe.set_index("image_name").loc[result_dataframe["image_name"]].reset_index()
-    )
-    ordered_tracking["tracking_status"] = tracking_status(ordered_tracking)
-    ordered_tracking["quality_reason"] = ordered_tracking["quality_reason"].fillna("").astype(str)
-    if "pupil_visibility" not in ordered_tracking:
-        ordered_tracking["pupil_visibility"] = [
-            pupil_visibility(row) for row in ordered_tracking.to_dict(orient="records")
-        ]
-    output_dataframe = ordered_tracking[VELOCITY_COLUMNS].copy()
-    _append_eye_measurements(output_dataframe, result_dataframe)
-    frame_numbers = ordered_tracking["source_frame_index"].to_numpy(dtype=int) + 1
-    return output_dataframe, frame_numbers
+    output = output[columns].copy()
+    _append_eye_measurements(output, result_dataframe)
+    frame_numbers = result_dataframe["source_frame_index"].to_numpy(dtype=int) + 1
+    return output, frame_numbers
 
 
 def _append_eye_measurements(output: pd.DataFrame, results: pd.DataFrame) -> None:
     by_name = results.set_index("image_name")
-    if results["eye_area_model_pixels"].notna().any():
-        for name in ("eye_area_model_pixels", "eye_area_input_pixels"):
-            output[name] = output["image_name"].map(by_name[name])
+    if results["estimated_eye_area"].notna().any():
+        output["estimated_eye_area"] = output["image_name"].map(by_name["estimated_eye_area"])
 
     if not results["eye_opening"].notna().any():
         return
 
     openings = output["image_name"].map(by_name["eye_opening"])
-    for name in EyeOpening._fields:
-        output[name] = openings.map(lambda opening: getattr(opening, name, np.nan))
-
-    counts = output["eye_component_count"]
-    width = output["eye_width_input_pixels"]
+    counts = openings.map(lambda opening: getattr(opening, "blob_count", np.nan))
+    width = openings.map(lambda opening: getattr(opening, "width", np.nan))
+    height = openings.map(lambda opening: getattr(opening, "height", np.nan))
+    output["eye_width"] = width
+    output["eye_height"] = height
     # Every nonempty pixel bounding box has positive width.
-    ratios = output["eye_height_input_pixels"] / width.where(width.gt(0))
+    ratios = height / width.where(width.gt(0))
     output["eye_aspect_ratio"] = ratios
 
     low_ratio = ratios.lt(_LOW_EYE_ASPECT_RATIO)
     high_ratio = ratios.gt(_HIGH_EYE_ASPECT_RATIO)
-    empty = counts.eq(0)
     fragmented = counts.gt(1)
     reference_widths = width[
         counts.eq(1) & ratios.between(_LOW_EYE_ASPECT_RATIO, _HIGH_EYE_ASPECT_RATIO)
     ]
     width_outlier = _eye_width_outliers(width, reference_widths)
-    output["eye_segmentation_status"] = np.select(
-        [counts.isna(), empty, fragmented | low_ratio | high_ratio | width_outlier],
-        ["not_evaluated", "invalid", "warning"],
-        default="valid",
-    )
     reasons = pd.Series(
         np.select([low_ratio, high_ratio], ["low_aspect_ratio", "high_aspect_ratio"], default=""),
         index=output.index,
     )
-    reasons = reasons.mask(fragmented, ("multiple_components;" + reasons).str.rstrip(";"))
+    reasons = reasons.mask(fragmented, ("multiple_blobs;" + reasons).str.rstrip(";"))
     reasons = reasons.mask(width_outlier, (reasons + ";width_outlier").str.lstrip(";"))
-    output["eye_quality_reason"] = reasons.mask(empty, "empty_mask")
+    output["eye_flag"] = reasons
 
 
 def _eye_width_outliers(widths: pd.Series, reference_widths: pd.Series) -> pd.Series:

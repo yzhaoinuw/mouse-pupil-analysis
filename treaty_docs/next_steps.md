@@ -74,9 +74,8 @@ experiment.
 - An opt-in `0.5.0b1` wheel is available for local testing in
   `checkpoints_exp/pupil_eye_beta_2026-12-01/dist/`. The installed CLI smoke
   test produced eye masks and area measurements. Plain pip resolution still
-  selects `0.4.1`. Rebuild the preview with the Dec. 2 eye measurements,
-  overlay behavior, and CLI option removals. Choose a distribution channel
-  before publishing.
+  selects `0.4.1`. Rebuild the preview with the current eye CSV, overlay
+  behavior, and CLI options. Choose a distribution channel before publishing.
 - Check the fixed aspect-ratio thresholds and per-run width fences on
   independent labeled recordings, including near-closure, oblique views,
   and clipped eyes. The review batch has `fixed_threshold_flagged_frames.csv`
@@ -347,7 +346,6 @@ Next action:
 ## Deferred Until After v0.3.0
 
 - Remove the deprecated `dataset.py` and `generate_pupil_mask_prediction` shims.
-- Decide whether public plots should use `pupil_diameter_input_pixels`.
 
 ## Settled Constraints
 

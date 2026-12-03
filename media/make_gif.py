@@ -36,9 +36,14 @@ DEFAULT_PRED_THRESHOLD = 0.7
 REQUIRED_COLUMNS = {
     "image_name",
     "estimated_pupil_diameter",
-    "center_x_pixels",
-    "center_y_pixels",
-    "speed_pixels_per_second",
+    "pupil_center_x",
+    "pupil_center_y",
+    "pupil_speed",
+}
+LEGACY_COLUMNS = {
+    "center_x_pixels": "pupil_center_x",
+    "center_y_pixels": "pupil_center_y",
+    "speed_pixels_per_second": "pupil_speed",
 }
 FRAME_NUMBER_PATTERN = re.compile(r"(\d+)(?=\.[^.]+$)")
 
@@ -174,6 +179,12 @@ def load_demo_data(
         raise ValueError("--start_frame must be less than or equal to --end_frame.")
 
     dataframe = pd.read_csv(csv_path)
+    dataframe.rename(
+        columns={old: new for old, new in LEGACY_COLUMNS.items() if new not in dataframe},
+        inplace=True,
+    )
+    if "pupil_diameter_input_pixels" in dataframe:
+        dataframe["estimated_pupil_diameter"] = dataframe["pupil_diameter_input_pixels"]
     missing_columns = sorted(REQUIRED_COLUMNS.difference(dataframe.columns))
     if missing_columns:
         raise ValueError(f"{csv_path} is missing required columns: {', '.join(missing_columns)}")
@@ -214,9 +225,9 @@ def create_demo_gif(
 
     frame_numbers = dataframe["frame_number"].to_numpy(dtype=float)
     diameters = dataframe["estimated_pupil_diameter"].to_numpy(dtype=float)
-    center_x = dataframe["center_x_pixels"].to_numpy(dtype=float)
-    center_y = dataframe["center_y_pixels"].to_numpy(dtype=float)
-    speeds = dataframe["speed_pixels_per_second"].to_numpy(dtype=float)
+    center_x = dataframe["pupil_center_x"].to_numpy(dtype=float)
+    center_y = dataframe["pupil_center_y"].to_numpy(dtype=float)
+    speeds = dataframe["pupil_speed"].to_numpy(dtype=float)
     diagnostic_columns = {
         "tracking_status",
         "raw_center_x_pixels",

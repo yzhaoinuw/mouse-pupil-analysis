@@ -41,7 +41,8 @@ def test_unlabelled_frames_segment_to_plausible_diameters(recording, tmp_path):
     table = result.analysis_table
 
     assert len(table) == 3
-    model_diameters = table["estimated_pupil_diameter"].to_numpy(dtype=float)
+    mask_pixels = result.segmentation_dataframe["foreground_area"].to_numpy(dtype=float)
+    model_diameters = np.sqrt(4 * mask_pixels / np.pi)
     assert np.all(np.isfinite(model_diameters))
     # A real pupil occupies a meaningful part of the model image. Near-zero would mean
     # the model found nothing; near 148 would mean it segmented the whole frame.
@@ -60,15 +61,12 @@ def test_video_pixel_diameter_undoes_the_downscale(recording, expected_size, tmp
     table = result.analysis_table
 
     scale_x, scale_y, _, _ = resize_scale(*expected_size)
-    expected_ratio = 1.0 / np.sqrt(scale_x * scale_y)
-    observed = table["pupil_diameter_input_pixels"].to_numpy(dtype=float) / table[
-        "estimated_pupil_diameter"
-    ].to_numpy(dtype=float)
-
-    # These frames are larger than the model image, so input-pixel diameters must be
-    # strictly larger, by exactly the geometric mean of the two axis scales.
-    assert expected_ratio > 1.0
-    np.testing.assert_allclose(observed, expected_ratio, rtol=1e-9)
+    mask_pixels = result.segmentation_dataframe["foreground_area"].to_numpy(dtype=float)
+    expected = np.sqrt(4 * mask_pixels / (np.pi * scale_x * scale_y))
+    np.testing.assert_allclose(table["estimated_pupil_diameter"], expected, rtol=1e-9)
+    np.testing.assert_allclose(
+        result.segmentation_dataframe["estimated_pupil_diameter"], expected, rtol=1e-9
+    )
 
 
 def test_already_model_sized_frames_need_no_diameter_conversion(tmp_path):
@@ -81,10 +79,11 @@ def test_already_model_sized_frames_need_no_diameter_conversion(tmp_path):
     )
     table = result.analysis_table
 
-    # These frames are already 148 x 148, so the two diameter columns must agree.
+    # These frames are already 148 x 148, so there is no scale conversion.
+    mask_pixels = result.segmentation_dataframe["foreground_area"].to_numpy(dtype=float)
     np.testing.assert_allclose(
-        table["pupil_diameter_input_pixels"].to_numpy(dtype=float),
-        table["estimated_pupil_diameter"].to_numpy(dtype=float),
+        table["estimated_pupil_diameter"],
+        np.sqrt(4 * mask_pixels / np.pi),
         rtol=1e-9,
     )
 
@@ -103,12 +102,10 @@ def test_velocity_fixture_reproduces_documented_landmarks(tmp_path):
 
     # Every frame is usable; six carry a temporal-area warning. Documented in
     # sample_data/README.md.
-    counts = table["tracking_status"].value_counts().to_dict()
-    assert counts.get("invalid", 0) == 0
-    assert counts.get("warning", 0) == 6
-    assert counts.get("valid", 0) == VELOCITY_FRAMES - 6
-    assert set(table.loc[table["quality_reason"].ne(""), "quality_reason"]) == {
-        "abrupt_area_change"
+    assert result.tracking_dataframe["segmentation_valid"].all()
+    assert table["pupil_flag"].value_counts().to_dict() == {
+        "": VELOCITY_FRAMES - 6,
+        "abrupt_area_change": 6,
     }
 
     diameters = table["estimated_pupil_diameter"].to_numpy(dtype=float)
@@ -116,9 +113,9 @@ def test_velocity_fixture_reproduces_documented_landmarks(tmp_path):
     assert diameters.max() == pytest.approx(25.26, abs=0.15)
 
     # Frames are consecutive, so every adjacent pair yields a speed and no gap is bridged.
-    speeds = pd.to_numeric(table["speed_pixels_per_second"], errors="coerce")
+    speeds = pd.to_numeric(table["pupil_speed"], errors="coerce")
     assert speeds.notna().sum() == VELOCITY_FRAMES - 1
     assert speeds.isna().iloc[0]
 
-    timestamps = table["timestamp_seconds"].to_numpy(dtype=float)
+    timestamps = table["timestamp"].to_numpy(dtype=float)
     np.testing.assert_allclose(np.diff(timestamps), 1.0 / VELOCITY_FPS, rtol=1e-9)

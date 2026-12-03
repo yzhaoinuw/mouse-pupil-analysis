@@ -9,6 +9,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Changed
 
+- The analysis CSV reports `estimated_pupil_diameter` in frame pixels.
+  This is the value previously reported as `pupil_diameter_input_pixels`.
+  `pupil_flag` lists post-checks on detected masks. Velocity results use
+  `timestamp`, `pupil_center_x`, `pupil_center_y`, and `pupil_speed`.
+- Joint checkpoints report `estimated_eye_area`, `eye_width`, `eye_height`,
+  `eye_aspect_ratio`, and `eye_flag`.
 - Overlay output writes one PNG per frame, with the eye outline for joint
   checkpoints. The prediction iterator provides the binary eye arrays.
 - `--show-all-heads` adds the geometry circle and center and dashed white outlines
@@ -44,8 +50,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Eye-label import for existing sessions without changing pupil masks or fold
   assignments. Joint checkpoints expose eye areas and cyan eye outlines at
   inference, with an independent `--eye-thresh` setting.
-- Joint checkpoints report the largest eye component's width, height, and aspect
-  ratio. The CSV flags empty masks, multiple components, and ratios below 0.20
+- Joint checkpoints report eye area and the largest eye blob's width, height,
+  and aspect ratio. The CSV flags empty masks, multiple blobs, and ratios below 0.20
   or above 1.50. Unusually narrow and wide eye masks receive a width warning.
   The analysis plot shows eye ratios and eye warnings.
 - Joint segmentation and geometry training/fine-tuning through `--geometry-loss`

@@ -50,7 +50,7 @@ unrelated PyPI distribution and must not be claimed here.
 - `analyze_video(...)` and `analyze_frames(...)` are keyword wrappers intended for notebook and script use.
 - If a video is provided, calls `extract_selected_frames(...)` before inference.
 - Composes the streaming inference iterator with always-on segmentation QC plus optional temporal tracking and overlays.
-- With `calculate_velocity`, analyzes consecutive source frames using an explicit acquisition timebase and appends accepted center, speed, and three-state quality fields/panels to the unified outputs.
+- With `calculate_velocity`, analyzes consecutive source frames using an explicit acquisition timebase and reports accepted centers and speeds.
 
 ### 4. `mouse_pupil_analysis/run_pupil_analysis.py`
 
@@ -62,7 +62,7 @@ unrelated PyPI distribution and must not be claimed here.
 
 ### 5. `mouse_pupil_analysis/results.py` and `mouse_pupil_analysis/plotting.py`
 
-- `results.py` builds the compact user-facing table, including visibility and three-state segmentation QC for every run, and writes the CSV and figure. `DIAMETER_COLUMNS` and `VELOCITY_COLUMNS` are the authoritative output schemas.
+- `results.py` builds the frame-scale CSV with measurements and post-check flags. `DIAMETER_COLUMNS` and `VELOCITY_COLUMNS` define the pupil output schemas.
 - `plotting.py` returns Matplotlib figures rather than saving them, so the standard panels can be restyled or embedded elsewhere.
 
 ### 6. `mouse_pupil_analysis/extract_frames.py`
@@ -75,7 +75,7 @@ unrelated PyPI distribution and must not be claimed here.
 ### 7. `mouse_pupil_analysis/tracking.py`
 
 - Postprocesses UNet probability maps without changing the model or checkpoint.
-- `SegmentationAccumulator` consumes every transient prediction and exposes visibility/QC without requiring velocity mode. `TrackingAccumulator` extends it with temporal processing when velocity is enabled.
+- `SegmentationAccumulator` records mask quality evidence without requiring velocity mode. `TrackingAccumulator` extends it with temporal processing when velocity is enabled.
 - Selects and measures pupil components, maps centers back to original-image pixels, applies explainable quality flags, and calculates frame-to-frame displacement and velocity.
 - Leaves published centers and velocities missing across rejected or non-consecutive frames rather than interpolating.
 - Includes an editable `if __name__ == "__main__":` block for direct inspection of the detailed tracking DataFrame.
@@ -102,7 +102,7 @@ unrelated PyPI distribution and must not be claimed here.
   and metrics; known closed openings are empty masks. Paired augmentation keeps
   both channels aligned. Training/CV record the opt-in mode and eye-loss weight.
 - Joint inference returns separate eye probability/mask arrays, eye-area and
-  largest-component dimension CSV columns, and cyan eye outlines in overlays.
+  largest-blob dimension CSV columns, and cyan eye outlines in overlays.
   The CSV also reports eye aspect ratios and eye quality flags. Eye
   thresholding is independent (initial default 0.5), excludes padding, and never
   clips pupils.
@@ -217,7 +217,7 @@ Velocity mode is postprocessing around the existing pupil-segmentation model; it
 5. **Apply per-frame quality control.** Empty masks are rejected. The measured mask is rejected if its circularity is below `0.45` or it touches the model-image border. Mean probability is retained as a continuous diagnostic without a rejection or warning threshold; pixel probabilities still weight the center. If the largest component contains less than 80% of all foreground pixels, `low_component_dominance` is recorded as a warning but does not by itself reject the frame. The retained pupil mask remains visible in overlays, with the center marker colored by QC status.
 6. **Apply temporal area control.** Initially valid components are compared with the median component area within approximately +/-0.5 seconds. With at least four valid neighbors, an area below `0.65` or above `2.0` times that median is recorded as an `abrupt_area_change` warning while the center remains usable.
 7. **Calculate motion without bridging gaps.** Published center coordinates are retained for usable `valid` and `warning` frames. For consecutive usable frame pairs, the pipeline calculates horizontal and vertical displacement, divides each by the actual elapsed time to obtain x/y velocity, and reports scalar speed as `sqrt(velocity_x^2 + velocity_y^2)`. It does not interpolate across rejected or missing frames.
-8. **Preserve diagnostic evidence.** Every run retains an internal segmentation table and exposes visibility, a valid/warning/invalid status, and a concise reason in the compact CSV. Velocity mode adds the internal temporal table plus usable centers and speed. The unified plot supports frame-indexed review. Optional overlays map threshold-passing pixel probabilities from yellow just above the prediction threshold, through orange, to red near probability 1.0; thin center markers locate accepted and rejected candidates.
+8. **Preserve diagnostic evidence.** Every run retains an internal segmentation table. The compact CSV uses `pupil_flag` to identify masks that triggered post-checks. Velocity mode adds the internal temporal table plus usable centers and speed. The frame-indexed plot marks flagged measurements. Optional overlays map threshold-passing pixel probabilities from yellow through orange to red, with center markers for accepted and rejected candidates.
 
 ## Repo Structure Map
 
@@ -406,7 +406,7 @@ The test suite is intentionally lightweight:
 - `tests/test_imports.py` imports the package.
 - `tests/test_cli_help.py` runs `run-pupil-analysis --help`.
 - `tests/test_extract_frames.py` verifies sampled/full-frame source-index selection.
-- `tests/test_outputs.py` verifies 1-based source-frame naming, compact unified schemas, three-state tracking status, and plot creation.
+- `tests/test_outputs.py` verifies 1-based source-frame naming, output columns, mask flags, and plot creation.
 - `tests/test_tracking.py` verifies coordinate mapping, component measurements, quality flags, timing, and kinematics with synthetic inputs.
 - `tests/test_end_to_end.py` runs the real pipeline against the packaged checkpoint on a synthetic video generated in a fixture: extraction, the UNet forward pass, diameter and velocity outputs, overlays, and video-versus-image-directory agreement. Synthetic input verifies wiring rather than segmentation accuracy.
 - `tests/test_sample_data.py` verifies paired sample counts, matching masks, full-size frame dimensions, the consecutive 31-frame velocity contract, and provenance coverage.

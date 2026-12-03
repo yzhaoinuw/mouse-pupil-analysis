@@ -216,9 +216,10 @@ def run_analysis(config: AnalysisConfig) -> AnalysisResult:
                 prediction.image_name,
                 prediction.estimated_pupil_diameter,
                 prediction.pupil_diameter_input_pixels,
-                prediction.eye_area_model_pixels,
-                prediction.eye_area_input_pixels,
-                measure_eye_opening(prediction.eye_binary_mask, prediction.original_size),
+                eye_area_input_pixels=prediction.eye_area_input_pixels,
+                eye_opening=measure_eye_opening(
+                    prediction.eye_binary_mask, prediction.original_size
+                ),
             )
         )
         segmentation_accumulator.add(prediction)

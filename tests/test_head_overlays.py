@@ -9,7 +9,7 @@ from PIL import Image
 from mouse_pupil_analysis import analyze_frames
 from mouse_pupil_analysis.api import AnalysisConfig
 from mouse_pupil_analysis.geometry import GeometryUNet
-from mouse_pupil_analysis.preprocessing import resize_with_pad
+from mouse_pupil_analysis.preprocessing import resize_scale, resize_with_pad
 from mouse_pupil_analysis.pupil_predictions import (
     find_default_checkpoint,
     frames_from_image_directory,
@@ -132,8 +132,9 @@ def test_diagnostics_show_kept_removed_and_circle_without_changing_results(
         **common,
     )
     pd.testing.assert_frame_equal(selected.analysis_table, diagnostic.analysis_table)
+    scale_x, scale_y, _, _ = resize_scale(*size)
     assert diagnostic.analysis_table.estimated_pupil_diameter.iloc[0] == pytest.approx(
-        np.sqrt((425 if select_component is False else 400) * 4 / np.pi)
+        np.sqrt((425 if select_component is False else 400) * 4 / (np.pi * scale_x * scale_y))
     )
     rgb = np.array(Image.open(tmp_path / "overlays" / image_path.name))
     assert rgb.shape == (148, 148, 3)

@@ -28,7 +28,6 @@ class PupilPredictionLike(Protocol):
     frame: ExtractedFrame
     probability_map: np.ndarray
     binary_mask: np.ndarray
-    estimated_pupil_diameter: float
     original_size: tuple[int, int]
 
     @property
@@ -187,23 +186,6 @@ def measure_probability_map(
     return measurement, binary_mask, selected_mask
 
 
-def pupil_visibility(measurement: Mapping[str, object]) -> str:
-    """Describe visibility conservatively from segmentation-quality evidence.
-
-    Shape and border evidence can identify a partially visible or otherwise
-    uncertain component, but cannot prove that an unseen pupil is present behind
-    an eyelid. The label therefore avoids claiming to reconstruct hidden anatomy.
-    """
-    reasons = set(str(measurement.get("quality_reason", "")).split(";"))
-    if "empty_mask" in reasons:
-        return "not_detected"
-    if reasons.intersection({"low_component_circularity", "component_touches_border"}):
-        return "partially_visible_or_uncertain"
-    if not bool(measurement.get("segmentation_valid", False)):
-        return "uncertain"
-    return "visible"
-
-
 def build_segmentation_dataframe(
     measurements: Iterable[Mapping[str, object]],
 ) -> pd.DataFrame:
@@ -213,10 +195,6 @@ def build_segmentation_dataframe(
         return dataframe
     if "source_frame_index" not in dataframe:
         raise ValueError("Segmentation measurements are missing source_frame_index.")
-    if "pupil_visibility" not in dataframe:
-        dataframe["pupil_visibility"] = [
-            pupil_visibility(measurement) for measurement in dataframe.to_dict(orient="records")
-        ]
     return dataframe.sort_values("source_frame_index", kind="stable").reset_index(drop=True)
 
 
@@ -242,11 +220,9 @@ class SegmentationAccumulator:
             {
                 "image_name": prediction.image_name,
                 "source_frame_index": prediction.frame.source_frame_index,
-                "estimated_pupil_diameter": prediction.estimated_pupil_diameter,
-                "pupil_diameter_input_pixels": prediction.pupil_diameter_input_pixels,
+                "estimated_pupil_diameter": prediction.pupil_diameter_input_pixels,
             }
         )
-        measurement["pupil_visibility"] = pupil_visibility(measurement)
         self.measurements.append(measurement)
 
     def build_dataframe(self) -> pd.DataFrame:

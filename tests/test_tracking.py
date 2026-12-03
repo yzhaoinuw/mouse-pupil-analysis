@@ -12,7 +12,6 @@ from mouse_pupil_analysis.tracking import (
     build_tracking_dataframe,
     measure_probability_map,
     model_to_original_coordinates,
-    pupil_visibility,
 )
 
 
@@ -147,7 +146,7 @@ def test_tracking_accumulator_reuses_streamed_binary_mask(tmp_path: Path):
     assert dataframe.loc[0, "image_name"] == image_path.name
 
 
-def test_segmentation_accumulator_reports_not_detected_without_velocity(tmp_path: Path):
+def test_segmentation_accumulator_records_empty_masks_without_velocity(tmp_path: Path):
     image_path = tmp_path / "eye_00001.png"
     Image.fromarray(np.zeros((148, 148), dtype=np.uint8)).save(image_path)
     prediction = PupilPrediction(
@@ -162,12 +161,11 @@ def test_segmentation_accumulator_reports_not_detected_without_velocity(tmp_path
     accumulator.add(prediction)
     dataframe = accumulator.build_dataframe()
 
-    assert dataframe.loc[0, "pupil_visibility"] == "not_detected"
     assert not dataframe.loc[0, "segmentation_valid"]
     assert dataframe.loc[0, "quality_reason"] == "empty_mask"
 
 
-def test_low_circularity_component_is_marked_partially_visible_or_uncertain():
+def test_low_circularity_component_is_rejected():
     probability_map = np.zeros((40, 40), dtype=np.float32)
     probability_map[20:22, 8:32] = 0.99
 
@@ -179,7 +177,6 @@ def test_low_circularity_component_is_marked_partially_visible_or_uncertain():
 
     assert not measurement["segmentation_valid"]
     assert "low_component_circularity" in measurement["quality_reason"]
-    assert pupil_visibility(measurement) == "partially_visible_or_uncertain"
 
 
 def test_build_tracking_dataframe_uses_actual_elapsed_time():
