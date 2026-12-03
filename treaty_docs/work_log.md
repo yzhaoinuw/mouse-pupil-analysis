@@ -19,6 +19,11 @@ Prepend new session notes to the top of this file. The live log holds at most th
   - Installed the wheel in an isolated target and ran both CLI modes on three
     sample frames with automatic checkpoint selection. Each produced eye
     measurements and outlines. An unpinned PyPI dry run resolved to `0.4.1`.
+  - Fast-forwarded `dev` and `main` to the release commit and pushed the
+    `v0.5.0b1` tag. The [Release workflow](https://github.com/yzhaoinuw/mouse-pupil-analysis/actions/runs/47199133640)
+    published the wheel and sdist. Downloaded the wheel from PyPI, verified its
+    reported SHA-256, and repeated the two installed CLI smoke runs. After
+    publication, an unpinned pip dry run still selected `0.4.1`.
 
 ### Fill the square demo panel with the eye frame (Codex, GPT-6, effort and token budget not exposed)
 
