@@ -29,8 +29,8 @@ conda activate pupil_tracking
 ## 1. Create the source analysis
 
 Use the installed beta and a directory of consecutive source frames. The
-helper runs the beta's normal analysis with a purple pupil-confidence gradient
-on the overlay.
+helper runs the beta's normal analysis and draws the mask, center, and eye
+outline on the original frames. Darker purple indicates higher pupil confidence.
 
 ```python
 from pathlib import Path
@@ -55,11 +55,10 @@ The CSV must contain:
 - `estimated_pupil_diameter`
 - `pupil_center_x`
 - `pupil_center_y`
-- `eye_width`
-- `eye_height`
+- `eye_aspect_ratio`
 
 Each `image_name` must also exist in the overlay folder. The demo plots eye
-width and height in pixels on the same axis.
+height divided by width.
 
 ## 2. Build a candidate GIF
 

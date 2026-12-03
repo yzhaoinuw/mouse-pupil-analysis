@@ -4,6 +4,22 @@ Prepend new session notes to the top of this file. The live log holds at most th
 
 ## 2026-12-03
 
+### Fix the beta demo after README review (Codex, GPT-6, effort and token budget not exposed)
+
+- The branch README loaded the GIF from `main` through a hard-coded link.
+  Use a relative link so GitHub shows the GIF for the ref being reviewed.
+  Draw predictions on the original 284 × 156 frames and use darker purple
+  for higher confidence. The maintainer chose eye height divided by width
+  as the single trace for eye opening because width is expected to stay
+  relatively stable.
+- Verification:
+  - Re-ran the installed `0.5.0b1` on the same 269 source frames and reused
+    the 90 displayed frame names. Verified native frame edges, retained
+    measurements, the ratio calculation, and all GIF frame durations at
+    5 fps. Inspected the opening, middle, and closing frames.
+  - `ruff check .` and `black --check .` passed. Pytest passed 272 tests in
+    the main run and both Labelme import tests with a short system temp path.
+
 ### Regenerate the README demo for beta review (Codex, GPT-6, effort and token budget not exposed)
 
 - The maintainer wants to review the README demo and install line on

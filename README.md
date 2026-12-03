@@ -5,7 +5,7 @@
 
 ![Pupil analysis pipeline demo][demo]
 
-*The beta demo shows the pupil mask in purple, its estimated center, and the eye outline. The traces show pupil diameter, center, and eye width and height.*
+*The beta demo overlays the pupil mask, center, and eye outline on the original frames. Darker purple indicates higher pupil confidence. The traces show pupil diameter, center, and eye height divided by width.*
 
 Measure mouse pupil diameter, track its center, and estimate velocity from videos
 or PNG frames, with quality checks for each frame. A trained U-Net is included
@@ -407,7 +407,7 @@ MIT. See [`LICENSE`][license].
 [doi-version]: https://doi.org/10.5281/zenodo.24148777
 [failure-report]: https://github.com/yzhaoinuw/mouse-pupil-analysis/issues/new
 [treaty]: https://github.com/yzhaoinuw/agent_collab_treaty
-[demo]: https://raw.githubusercontent.com/yzhaoinuw/mouse-pupil-analysis/main/media/pupil_diameter_analysis_result_demo.gif
+[demo]: media/pupil_diameter_analysis_result_demo.gif
 [license]: https://github.com/yzhaoinuw/mouse-pupil-analysis/blob/main/LICENSE
 [citation]: https://github.com/yzhaoinuw/mouse-pupil-analysis/blob/main/CITATION.cff
 [changelog]: https://github.com/yzhaoinuw/mouse-pupil-analysis/blob/main/CHANGELOG.md

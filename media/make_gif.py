@@ -15,7 +15,7 @@ from matplotlib.animation import FuncAnimation, PillowWriter
 from matplotlib.cm import ScalarMappable
 from matplotlib.colors import LinearSegmentedColormap, Normalize
 from matplotlib.ticker import MaxNLocator
-from PIL import Image
+from PIL import Image, ImageDraw
 
 # This script only writes a GIF; it never shows a window. Without this, pyplot picks
 # an interactive backend at first figure creation and fails on any machine with no
@@ -36,15 +36,14 @@ DEFAULT_FPS = 5.0
 DEFAULT_PRED_THRESHOLD = 0.525
 MASK_TINT = 0.35
 CONFIDENCE_CMAP = LinearSegmentedColormap.from_list(
-    "pupil_confidence", ["#684799", "#9a70d1", "#d7adff"], N=255
+    "pupil_confidence", ["#d7adff", "#9a70d1", "#684799"], N=255
 )
 REQUIRED_COLUMNS = {
     "image_name",
     "estimated_pupil_diameter",
     "pupil_center_x",
     "pupil_center_y",
-    "eye_width",
-    "eye_height",
+    "eye_aspect_ratio",
 }
 LEGACY_COLUMNS = {
     "center_x_pixels": "pupil_center_x",
@@ -57,13 +56,73 @@ def demo_confidence_colors(encoded: np.ndarray) -> np.ndarray:
     return CONFIDENCE_CMAP((encoded.astype(float) - 1) / 254, bytes=True)[:, :3]
 
 
+def render_demo_overlay(
+    original: Image.Image,
+    confidence: np.ndarray,
+    eye_contours: list[np.ndarray],
+    center: tuple[float, float],
+    tint: float,
+) -> Image.Image:
+    """Draw predictions on the original frame after undoing the model padding and resize."""
+    from mouse_pupil_analysis.preprocessing import resize_scale
+
+    width, height = original.size
+    scale_x, scale_y, left, top = resize_scale(width, height, target_size=confidence.shape[1])
+    resized_width = round(width * scale_x)
+    resized_height = round(height * scale_y)
+    content = Image.fromarray(confidence).crop(
+        (left, top, left + resized_width, top + resized_height)
+    )
+    native_confidence = np.asarray(content.resize(original.size, Image.Resampling.NEAREST))
+
+    rgb = np.array(original.convert("RGB"))
+    mask = native_confidence > 0
+    rgb[mask] = np.rint(
+        (1 - tint) * rgb[mask] + tint * demo_confidence_colors(native_confidence[mask])
+    )
+    overlay = Image.fromarray(rgb)
+    draw = ImageDraw.Draw(overlay)
+    for contour in eye_contours:
+        native = np.rint((contour - (left, top)) / (scale_x, scale_y)).astype(int)
+        points = [tuple(point) for point in native]
+        draw.line(points + points[:1], fill="cyan", width=1)
+    if np.isfinite(center).all():
+        x, y = map(round, center)
+        draw.line((x - 5, y, x + 5, y), fill="#00aaaa", width=2)
+        draw.line((x, y - 5, x, y + 5), fill="#00aaaa", width=2)
+    return overlay
+
+
+def _save_demo_overlays(
+    image_frames,
+    confidence_maps,
+    output_mask_dir,
+    mask_transparency,
+    *,
+    tracking_dataframe,
+    eye_contours,
+    **_diagnostic_layers,
+) -> None:
+    centers = tracking_dataframe.set_index("image_name")[["center_x_pixels", "center_y_pixels"]]
+    output_mask_dir.mkdir(parents=True, exist_ok=True)
+    for frame in image_frames:
+        name = frame.image_path.name
+        with Image.open(frame.image_path) as original:
+            overlay = render_demo_overlay(
+                original,
+                confidence_maps[name],
+                eye_contours.get(name, []),
+                tuple(centers.loc[name]),
+                mask_transparency,
+            )
+        overlay.save(output_mask_dir / name)
+
+
 def prepare_demo_inputs(image_dir: Path, output_dir: Path, acquisition_fps: float):
-    """Run the installed beta pipeline with the demo's purple overlay palette."""
+    """Run the installed beta pipeline and render the demo on the supplied frames."""
     from mouse_pupil_analysis import analyze_frames
 
-    with patch(
-        "mouse_pupil_analysis.pupil_predictions._confidence_heatmap_colors", demo_confidence_colors
-    ):
+    with patch("mouse_pupil_analysis.pupil_predictions._save_mask_overlays", _save_demo_overlays):
         return analyze_frames(
             image_dir,
             result_dir=output_dir,
@@ -95,15 +154,6 @@ def build_demo_gif_palette() -> Image.Image:
                 )
             )
 
-    center_colors = [
-        (
-            int(round(0.65 * gray)),
-            int(round(0.65 * gray + 0.35 * 255.0)),
-            int(round(0.65 * gray + 0.35 * 255.0)),
-        )
-        for gray in np.linspace(0.0, 255.0, 16)
-    ]
-
     plot_colors = [
         (43, 108, 176),
         (107, 70, 193),
@@ -112,10 +162,10 @@ def build_demo_gif_palette() -> Image.Image:
         (156, 163, 175),
         (0, 139, 139),
         (0, 255, 255),
+        (0, 170, 170),
         (15, 118, 110),
-        (171, 60, 101),
     ]
-    colors = grayscale + confidence_colors + overlay_colors + center_colors + plot_colors
+    colors = grayscale + confidence_colors + overlay_colors + plot_colors
     colors.extend([(255, 255, 255)] * (256 - len(colors)))
 
     palette_image = Image.new("P", (1, 1))
@@ -167,7 +217,9 @@ def frame_number_from_name(image_name: str) -> int:
     return int(match.group(1))
 
 
-def padded_limits(*series: np.ndarray, padding_fraction: float = 0.08) -> tuple[float, float]:
+def padded_limits(
+    *series: np.ndarray, padding_fraction: float = 0.08, minimum_padding: float = 0.5
+) -> tuple[float, float]:
     finite_values = np.concatenate([values[np.isfinite(values)] for values in series])
     if finite_values.size == 0:
         return 0.0, 1.0
@@ -175,7 +227,7 @@ def padded_limits(*series: np.ndarray, padding_fraction: float = 0.08) -> tuple[
     lower = float(finite_values.min())
     upper = float(finite_values.max())
     span = upper - lower
-    padding = max(span * padding_fraction, 0.5)
+    padding = max(span * padding_fraction, minimum_padding)
     return lower - padding, upper + padding
 
 
@@ -248,8 +300,7 @@ def create_demo_gif(
     diameters = dataframe["estimated_pupil_diameter"].to_numpy(dtype=float)
     center_x = dataframe["pupil_center_x"].to_numpy(dtype=float)
     center_y = dataframe["pupil_center_y"].to_numpy(dtype=float)
-    eye_width = dataframe["eye_width"].to_numpy(dtype=float)
-    eye_height = dataframe["eye_height"].to_numpy(dtype=float)
+    eye_ratio = dataframe["eye_aspect_ratio"].to_numpy(dtype=float)
     diagnostic_columns = {
         "tracking_status",
         "raw_center_x_pixels",
@@ -383,15 +434,12 @@ def create_demo_gif(
         columnspacing=0.9,
     )
 
-    (eye_width_line,) = eye_axis.plot([], [], color="#0f766e", linewidth=2.0, label="width")
-    (eye_height_line,) = eye_axis.plot([], [], color="#ab3c65", linewidth=2.0, label="height")
-    (eye_width_dot,) = eye_axis.plot([], [], "o", color="#0f766e", markersize=5)
-    (eye_height_dot,) = eye_axis.plot([], [], "o", color="#ab3c65", markersize=5)
-    eye_axis.set_ylabel("Eye size (px)")
+    (eye_ratio_line,) = eye_axis.plot([], [], color="#0f766e", linewidth=2.0)
+    (eye_ratio_dot,) = eye_axis.plot([], [], "o", color="#0f766e", markersize=5)
+    eye_axis.set_ylabel("Eye height / width")
     eye_axis.set_xlabel("Frame")
-    eye_lower, eye_upper = padded_limits(eye_width, eye_height)
+    eye_lower, eye_upper = padded_limits(eye_ratio, minimum_padding=0.02)
     eye_axis.set_ylim(max(0.0, eye_lower), eye_upper)
-    eye_axis.legend(loc="center right", frameon=False, ncols=2, fontsize=8)
 
     cursor_lines = []
     for axis in trace_axes:
@@ -425,10 +473,8 @@ def create_demo_gif(
         center_x_dot.set_data([current_frame], [center_x[frame_index]])
         center_y_dot.set_data([current_frame], [center_y[frame_index]])
 
-        eye_width_line.set_data(frame_numbers[current_slice], eye_width[current_slice])
-        eye_height_line.set_data(frame_numbers[current_slice], eye_height[current_slice])
-        eye_width_dot.set_data([current_frame], [eye_width[frame_index]])
-        eye_height_dot.set_data([current_frame], [eye_height[frame_index]])
+        eye_ratio_line.set_data(frame_numbers[current_slice], eye_ratio[current_slice])
+        eye_ratio_dot.set_data([current_frame], [eye_ratio[frame_index]])
 
         for cursor_line in cursor_lines:
             cursor_line.set_xdata([current_frame, current_frame])
@@ -444,10 +490,8 @@ def create_demo_gif(
             rejected_center_y_line,
             center_x_dot,
             center_y_dot,
-            eye_width_line,
-            eye_height_line,
-            eye_width_dot,
-            eye_height_dot,
+            eye_ratio_line,
+            eye_ratio_dot,
             *cursor_lines,
         ]
 
