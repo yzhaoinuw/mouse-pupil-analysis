@@ -6,10 +6,10 @@ authors:
   - family-names: Zhao
     given-names: Yue
     orcid: "https://orcid.org/0000-0002-0819-5012"
-version: "0.4.1"
-date-released: "2026-11-11"
+version: "0.5.0b1"
+date-released: "2026-12-03"
 repository-code: "https://github.com/yzhaoinuw/mouse-pupil-analysis"
-url: "https://github.com/yzhaoinuw/mouse-pupil-analysis"
+url: "https://pypi.org/project/mouse-pupil-analysis/0.5.0b1/"
 license: MIT
 keywords:
   - pupillometry
@@ -18,16 +18,3 @@ keywords:
   - UNet
   - neuroscience
 abstract: "A Python package and command-line pipeline for mouse pupil segmentation, pupil-diameter estimation, and optional pupil-center velocity analysis from video or extracted frame images."
-# Zenodo mints a per-version DOI and a concept DOI. Update both `doi` and the
-# per-version entry below on every release; the concept DOI never changes and is
-# what README.md badges. Order matters: citation generators take the first
-# doi-type identifier, so the per-version DOI must stay first or exported BibTeX
-# will point at the moving concept DOI instead of the archived code. See RELEASING.md.
-doi: "10.5281/zenodo.24148777"
-identifiers:
-  - type: doi
-    value: "10.5281/zenodo.24148777"
-    description: "DOI for version 0.4.1"
-  - type: doi
-    value: "10.5281/zenodo.21897795"
-    description: "Concept DOI resolving to the latest version"

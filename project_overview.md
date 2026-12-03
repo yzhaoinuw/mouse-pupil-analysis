@@ -26,10 +26,10 @@ unrelated PyPI distribution and must not be claimed here.
 - Streams one transient `PupilPrediction` at a time so diameter, tracking, and overlay consumers share one model pass without retaining all float probability maps.
 - Exposes reusable `generate_pupil_predictions(...)` and `generate_pupil_mask_prediction(...)` functions without depending on the analysis CLI.
 - Includes an editable `if __name__ == "__main__":` block for direct runs with hardcoded local paths and inference settings.
-- The packaged default is `615pupils_thresh=0.525_iou=0.6088.pth`, the full
-  two-head all-615 refit trained with center/radius supervision.
-  Calibration selects threshold 0.525. The filename score summarizes the four
-  CV folds used to select the recipe.
+- The beta packages `615pupils_thresh=0.525_iou=0.5967.pth`, the shared-decoder
+  pupil and eye model refit on all 615 labeled frames with center/radius
+  supervision. The calibrated pupil threshold is 0.525. The filename score
+  summarizes the four CV folds used to select the recipe.
 - Accepts full two-head checkpoints as well as legacy mask exports. By default,
   two-head inference keeps all whole blobs with
   at least 20% of their area inside the predicted circle;

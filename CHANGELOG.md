@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.5.0b1] - 2026-12-03
+
 ### Changed
 
+- The opt-in beta packages the joint pupil and eye model as the default.
+  A plain `pip install mouse-pupil-analysis` continues to select the stable release.
 - The analysis CSV reports `estimated_pupil_diameter` in frame pixels.
   This is the value previously reported as `pupil_diameter_input_pixels`.
   `pupil_flag` lists post-checks on detected masks. Velocity results use
@@ -286,7 +290,8 @@ pupil-center velocity feature, first ships here. Version 0.1.3 was never release
 
 Changes before 0.1.2 predate this changelog; see the Git history for details.
 
-[Unreleased]: https://github.com/yzhaoinuw/mouse-pupil-analysis/compare/v0.4.1...HEAD
+[Unreleased]: https://github.com/yzhaoinuw/mouse-pupil-analysis/compare/v0.5.0b1...HEAD
+[0.5.0b1]: https://github.com/yzhaoinuw/mouse-pupil-analysis/compare/v0.4.1...v0.5.0b1
 [0.4.1]: https://github.com/yzhaoinuw/mouse-pupil-analysis/compare/v0.4.0...v0.4.1
 [0.4.0]: https://github.com/yzhaoinuw/mouse-pupil-analysis/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/yzhaoinuw/mouse-pupil-analysis/compare/v0.2.0...v0.3.0

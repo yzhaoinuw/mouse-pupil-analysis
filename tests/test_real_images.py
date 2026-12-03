@@ -109,8 +109,8 @@ def test_velocity_fixture_reproduces_documented_landmarks(tmp_path):
     }
 
     diameters = table["estimated_pupil_diameter"].to_numpy(dtype=float)
-    assert diameters.min() == pytest.approx(17.55, abs=0.15)
-    assert diameters.max() == pytest.approx(25.26, abs=0.15)
+    assert diameters.min() == pytest.approx(17.98, abs=0.15)
+    assert diameters.max() == pytest.approx(25.13, abs=0.15)
 
     # Frames are consecutive, so every adjacent pair yields a speed and no gap is bridged.
     speeds = pd.to_numeric(table["pupil_speed"], errors="coerce")

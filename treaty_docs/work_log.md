@@ -4,6 +4,22 @@ Prepend new session notes to the top of this file. The live log holds at most th
 
 ## 2026-12-03
 
+### Prepare the PyPI eye-pipeline beta (Codex, GPT-6, effort and token budget not exposed)
+
+- The maintainer approved the reviewed eye-label branch for `dev` and `main`
+  and asked to publish an opt-in beta on PyPI. `0.5.0b1` uses the same
+  shared-decoder refit as the README demo. The package contains its weights,
+  calibration, and log as the sole packaged checkpoint. Stable pip resolution
+  remains on `0.4.1`. The beta uses its PyPI version URL for citation.
+- Verification:
+  - Ruff, Black, and all 275 Pytest cases passed across two runs.
+  - `python -m build` with a short workspace temp path and the existing build
+    environment produced the sdist and wheel. Both passed the namespace
+    verifier and exact checkpoint, calibration, and training log checks.
+  - Installed the wheel in an isolated target and ran both CLI modes on three
+    sample frames with automatic checkpoint selection. Each produced eye
+    measurements and outlines. An unpinned PyPI dry run resolved to `0.4.1`.
+
 ### Fill the square demo panel with the eye frame (Codex, GPT-6, effort and token budget not exposed)
 
 - The maintainer clarified that the eye image should fill the aligned square.

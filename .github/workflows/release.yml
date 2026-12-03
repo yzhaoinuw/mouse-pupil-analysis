@@ -145,7 +145,8 @@ jobs:
           from mouse_pupil_analysis.geometry import GeometryUNet
           from mouse_pupil_analysis.pupil_predictions import find_default_checkpoint, load_unet_checkpoint
           model = load_unet_checkpoint(find_default_checkpoint(), torch.device("cpu"))
-          assert isinstance(model, GeometryUNet), "Release checkpoint must retain both heads."
+          assert isinstance(model, GeometryUNet), "Release checkpoint must retain the geometry head."
+          assert model.outc.out_channels == 2, "Release checkpoint must segment the pupil and eye."
           PY
 
       - uses: actions/upload-artifact@v4

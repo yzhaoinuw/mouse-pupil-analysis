@@ -32,7 +32,7 @@ for low-contrast, low-resolution rodent eye recordings.
 pip install mouse-pupil-analysis
 ```
 
-Once published, install the joint pupil and eye beta with `pip install mouse-pupil-analysis==0.5.0b1`.
+Try the joint pupil and eye beta with `pip install mouse-pupil-analysis==0.5.0b1`.
 
 Python 3.10 or newer. The trained checkpoint ships with the package, so that is the entire
 install. See [Installation options](#installation-options) if you need a particular PyTorch
@@ -326,9 +326,9 @@ Labelme JSONs; sibling `masks/` and `eye_masks/` hold training targets. `folds/`
 is a linked browsing view, `frames_to_label/` is new intake, and `data_archived/`
 contains retired copies. See the [folder map](training/README.md#1-organize-labeled-images).
 
-The experimental [pupil and eye workflow](training/README.md#experimental-pupil-and-eye-segmentation)
-adds an eye-opening mask using reviewed eye labels. It requires a jointly trained
-checkpoint; the packaged default continues to segment the pupil.
+The [pupil and eye workflow](training/README.md#experimental-pupil-and-eye-segmentation)
+adds an eye-opening mask using reviewed eye labels. The beta includes a jointly
+trained checkpoint by default.
 
 ### What should I pass for `--acquisition_fps`?
 The rate your camera actually acquired at. Velocity mode derives timestamps from the
@@ -369,9 +369,9 @@ you ran, so your analysis stays reproducible against that code:
 > pupil-center velocity analysis using UNet* (v0.4.1). Zenodo.
 > https://doi.org/10.5281/zenodo.24148777
 
-Every release is archived on Zenodo under its own [version DOI][doi-version]. The
-[concept DOI][doi-concept] in the badge above always resolves to the newest version, so use
-it only when you mean the project as a whole rather than a specific analysis.
+Stable releases are archived on Zenodo under version DOIs. For the beta, cite
+[`0.5.0b1` on PyPI](https://pypi.org/project/mouse-pupil-analysis/0.5.0b1/).
+The [concept DOI][doi-concept] in the badge above refers to the project as a whole.
 
 GitHub's "Cite this repository" button generates BibTeX from [`CITATION.cff`][citation], and
 [`CHANGELOG.md`][changelog] records what changed between versions.
@@ -404,7 +404,6 @@ python training/run_train.py --help
 MIT. See [`LICENSE`][license].
 
 [doi-concept]: https://doi.org/10.5281/zenodo.21897795
-[doi-version]: https://doi.org/10.5281/zenodo.24148777
 [failure-report]: https://github.com/yzhaoinuw/mouse-pupil-analysis/issues/new
 [treaty]: https://github.com/yzhaoinuw/agent_collab_treaty
 [demo]: media/pupil_diameter_analysis_result_demo.gif

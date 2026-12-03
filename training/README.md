@@ -274,14 +274,12 @@ train from scratch and compare both variants on the same accepted pupil labels
 and frozen sessions. The earlier one-epoch same-pool smoke was only a plumbing
 check, not a generalization result. Geometry remains at the encoder bottleneck.
 
-Joint checkpoints load through the usual analysis CLI/API. They add
-`eye_area_model_pixels` and `eye_area_input_pixels` (pixel-squared areas) to the
-analysis CSV. With `--output_mask_dir`, overlays include a cyan eye outline and
-binary eye PNGs are saved beneath `eye_masks/`. `--eye-thresh` (Python
-`eye_thresh`) controls the eye channel independently, defaulting to 0.5; this is
-not a validated eye threshold. Artificial padding is excluded from eye areas.
-Eye predictions do not clip or otherwise select the pupil. Legacy checkpoints
-retain their existing outputs, and the packaged default checkpoint is unchanged.
+Joint checkpoints load through the usual analysis CLI/API and are the default
+in the beta. They add eye area, width, height, aspect ratio, and flags to the
+analysis CSV. With `--output_mask_dir`, the overlay includes a cyan eye outline.
+`--eye-thresh` (Python `eye_thresh`) controls the eye channel independently and
+defaults to 0.5. Eye measurements exclude artificial padding. Pupil selection
+uses the predicted circle.
 
 ## Additional tools
 

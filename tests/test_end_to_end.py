@@ -20,6 +20,7 @@ FRAME_COUNT = 6
 FRAME_WIDTH = 200
 FRAME_HEIGHT = 160
 VIDEO_FPS = 10.0
+EYE_COLUMNS = ["estimated_eye_area", "eye_width", "eye_height", "eye_aspect_ratio", "eye_flag"]
 
 
 def _synthetic_frame(index: int) -> np.ndarray:
@@ -61,7 +62,7 @@ def test_video_analysis_writes_diameter_outputs(synthetic_video: Path, tmp_path:
     assert result.segmentation_dataframe is not None
     assert result.tracking_dataframe is None
     assert result.prediction_threshold == 0.525
-    assert result.analysis_table.columns.tolist() == DIAMETER_COLUMNS
+    assert result.analysis_table.columns.tolist() == [*DIAMETER_COLUMNS, *EYE_COLUMNS]
     assert len(result.analysis_table) == FRAME_COUNT
     assert result.analysis_table["estimated_pupil_diameter"].notna().all()
     assert (result.analysis_table["estimated_pupil_diameter"] >= 0).all()
@@ -83,7 +84,7 @@ def test_velocity_mode_adds_tracking_columns_and_overlays(synthetic_video: Path,
         num_workers=0,
     )
 
-    assert result.analysis_table.columns.tolist() == VELOCITY_COLUMNS
+    assert result.analysis_table.columns.tolist() == [*VELOCITY_COLUMNS, *EYE_COLUMNS]
     assert len(result.analysis_table) == FRAME_COUNT
     assert result.tracking_dataframe is not None
 

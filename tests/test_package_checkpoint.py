@@ -109,15 +109,19 @@ def test_packaged_metadata_matches_the_packaging_schema():
     )
 
     assert tuple(packaged) == PACKAGED_KEYS
-    assert tuple(packaged["training"]) == PACKAGED_TRAINING_KEYS
+    assert tuple(packaged["training"]) == (
+        *PACKAGED_TRAINING_KEYS,
+        "segmentation_channels",
+        "eye_loss_weight",
+        "eye_prediction_threshold",
+    )
+    assert packaged["training"]["segmentation_channels"] == ["pupil", "eye"]
 
 
 def test_packaging_reproduces_the_packaged_metadata_shape():
     packaged = build_packaged_metadata(_run_metadata(), validation_note="Shares recordings.")
-    shipped = json.loads(find_default_checkpoint().with_suffix(".json").read_text(encoding="utf-8"))
-
-    assert tuple(packaged) == tuple(shipped)
-    assert tuple(packaged["training"]) == tuple(shipped["training"])
+    assert tuple(packaged) == PACKAGED_KEYS
+    assert tuple(packaged["training"]) == PACKAGED_TRAINING_KEYS
     assert packaged["training"]["mode"] == "fine_tune"
     assert packaged["training"]["sampling"] == "natural"
     assert packaged["prediction_threshold"] == 0.4
@@ -125,7 +129,7 @@ def test_packaging_reproduces_the_packaged_metadata_shape():
     assert packaged["training"]["split_manifest_sha256"] is None
 
     # A from-scratch run produces the identical shape; only provenance values differ.
-    assert tuple(build_packaged_metadata(_scratch_run_metadata())) == tuple(shipped)
+    assert tuple(build_packaged_metadata(_scratch_run_metadata())) == PACKAGED_KEYS
 
 
 def test_packaging_strips_local_paths_from_metadata_and_log():

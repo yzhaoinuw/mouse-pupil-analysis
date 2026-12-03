@@ -20,8 +20,9 @@ def test_packaged_checkpoint_loads_with_attention():
 
     assert model.use_attention
     assert isinstance(model, GeometryUNet)
+    assert model.outc.out_channels == 2
     assert not model.training
-    assert checkpoint.name == "615pupils_thresh=0.525_iou=0.6088.pth"
+    assert checkpoint.name == "615pupils_thresh=0.525_iou=0.5967.pth"
     assert resolve_prediction_threshold(checkpoint) == 0.525
 
 

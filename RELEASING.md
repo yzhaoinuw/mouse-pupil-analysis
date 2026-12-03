@@ -93,7 +93,7 @@ Zenodo mints two kinds of DOI:
    - the tagged commit is an ancestor of `origin/main`, so a published version always
      corresponds to code that reached the default branch;
    - the wheel installs and runs in a clean environment.
-   - the installed checkpoint retains both segmentation and geometry heads.
+   - the installed checkpoint retains pupil and eye segmentation and the geometry head.
 
    Geometry refits must package `all_data_geometry.pth`, not the mask-only
    `all_data.pth` export. Ordinary inference keeps every whole blob with at least
@@ -105,11 +105,12 @@ Zenodo mints two kinds of DOI:
    packaged `.pth` rather than accepting any `.pth`, changing the packaging policy to
    ship more than one checkpoint requires updating that step deliberately.
 
-7. Create the GitHub Release for that tag. This is what triggers Zenodo; pushing the
-   tag alone does not.
+7. For a stable release, create the GitHub Release for the tag to trigger Zenodo.
+   For a PyPI-only beta, use the version-specific PyPI URL in `CITATION.cff` and
+   omit the DOI fields. Continue with the next step when Zenodo archives a release.
 
-8. Copy the newly minted version DOI into `CITATION.cff`, replacing the previous
-   release's value in both the top-level `doi` and the first `identifiers` entry.
+8. Record the newly minted version DOI in `CITATION.cff` as the top-level
+   `doi` and as the first `identifiers` entry. Put the concept DOI after it.
    That entry must stay first: citation generators emit the first doi-type
    identifier, so reordering it makes exported BibTeX cite the moving concept DOI
    instead of the archived code. The concept DOI never changes, so the

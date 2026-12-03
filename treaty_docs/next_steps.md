@@ -71,12 +71,9 @@ experiment.
   The maintainer declined the 0.65 fallback after reviewing the only extra
   mask in the full `images_test/` batch. See the Dec. 1 work log for the
   decision and the Nov. 29 work log for the offline comparison.
-- The local `0.5.0b1` candidate under
-  `checkpoints_exp/pupil_eye_beta_2026-12-03/` includes the compact CSV and
-  selects the joint checkpoint by default. Plain pip resolution selects
-  `0.4.1`. The maintainer will review the beta demo and install line on
-  `experiment/eye-label` before the beta commit goes to `main` and the PyPI
-  pre-release tag is pushed.
+- Collect feedback on the `0.5.0b1` beta's joint checkpoint, compact CSV, and
+  eye outlines before promoting the new pipeline to stable. Keep plain pip
+  installs on `0.4.1` during beta testing.
 - Check the fixed aspect-ratio thresholds and per-run width fences on
   independent labeled recordings, including near-closure, oblique views,
   and clipped eyes. The review batch has `fixed_threshold_flagged_frames.csv`

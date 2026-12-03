@@ -1,13 +1,13 @@
 {
-  "run_name": "geometry_release_candidate_2026-11-06",
+  "run_name": "pupil_eye_geometry_all_615_2026-11-26",
   "prediction_threshold": 0.525,
   "best_epoch": 100,
-  "balanced_iou": 0.613997091849645,
-  "macro_iou": 0.6088253110647202,
+  "balanced_iou": 0.590287109836936,
+  "macro_iou": 0.5966574251651764,
   "macro_dice": null,
   "size_iou": null,
   "low_circularity_iou": null,
-  "validation_note": "All-labeled refit on 615 pairs with pupil center and radius supervision on nonempty masks. Full two-head checkpoint; inference thresholds the segmentation at 0.525 and retains every whole component with at least 20% of its area inside the predicted circle. There is no circle expansion or clipping of accepted components. Threshold 0.525 is the median of the four calibrated CV thresholds. Filename IoU 0.6088 is the mean four-fold raw-mask image-mean CV IoU used for recipe selection; it does not score this final checkpoint or the component selector.",
+  "validation_note": "Shared-decoder pupil, eye, and geometry refit on all 615 labeled frames. The filename score is the four-fold mean raw pupil mask IoU used to select the recipe. It is not a score of the refit or the inference selector.",
   "training": {
     "mode": "scratch",
     "source_checkpoint": null,
@@ -36,6 +36,12 @@
       0.85,
       0.9
     ],
-    "split_manifest_sha256": null
+    "split_manifest_sha256": null,
+    "segmentation_channels": [
+      "pupil",
+      "eye"
+    ],
+    "eye_loss_weight": 1.0,
+    "eye_prediction_threshold": 0.5
   }
 }
