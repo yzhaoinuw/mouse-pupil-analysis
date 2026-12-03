@@ -4,6 +4,40 @@ Prepend new session notes to the top of this file. The live log holds at most th
 
 ## 2026-12-03
 
+### Regenerate the README demo for beta review (Codex, GPT-6, effort and token budget not exposed)
+
+- The maintainer wants to review the README demo and install line on
+  `experiment/eye-label` before publication. Reuse the same recording, 90
+  displayed frames, and 5 fps playback so reviewers can compare the
+  visualization directly. The demo uses purple pupil confidence, the
+  measured center and eye outline, and a shared eye-width and eye-height axis.
+- Verification:
+  - Ran the installed beta's default checkpoint on all 269 consecutive source
+    frames at 97 Hz, then selected the same frame names as the previous GIF.
+    Confirmed color, outline, timing, and frame count across the final GIF.
+    Rebuilt it with the maintained `media/make_gif.py` inputs and checked the
+    early, middle, and final traces and legends.
+  - Ruff, Black, and all 273 tests passed across two runs. Re-ran the GIF
+    utility tests after positioning the chart legends.
+
+### Prepare an opt-in PyPI beta (Codex, GPT-6, effort and token budget not exposed)
+
+- The maintainer wants ordinary pip installs to keep selecting the stable
+  package and opt-in testers to get the joint pipeline by default. Prepared
+  `0.5.0b1` from `76ec373` under
+  `checkpoints_exp/pupil_eye_beta_2026-12-03/`, with the shared-decoder refit as
+  its sole checkpoint. The existing PyPI workflow requires the tagged commit
+  to reach `main`. Publication and branch integration await approval.
+- Verification:
+  - Confirmed GitHub CI passed for `76ec373`. In the prepared beta source,
+    Ruff, Black, and all 273 Pytest cases passed across two runs. Both built
+    distributions passed namespace and checkpoint-content checks.
+  - Installed the beta wheel into a separate target and invoked both CLI
+    entry points from outside the source tree. Diameter and velocity runs
+    used the joint model automatically. Checked eye columns and outlines.
+  - Used pip dry runs with the candidate as a local link and PyPI as the
+    index. An unpinned install selected `0.4.1`; a pin selected `0.5.0b1`.
+
 ### Report one pixel scale and one flag per mask (Codex, GPT-6, effort and token budget not exposed)
 
 - The maintainer asked to remove duplicate units and visibility categories from

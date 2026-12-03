@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import re
 from pathlib import Path
+from unittest.mock import patch
 
 import matplotlib
 import matplotlib.pyplot as plt
@@ -32,46 +33,64 @@ DEFAULT_START_FRAME = 7107
 DEFAULT_END_FRAME = 7375
 DEFAULT_SAMPLE_EVERY = 1
 DEFAULT_FPS = 5.0
-DEFAULT_PRED_THRESHOLD = 0.7
+DEFAULT_PRED_THRESHOLD = 0.525
+MASK_TINT = 0.35
+CONFIDENCE_CMAP = LinearSegmentedColormap.from_list(
+    "pupil_confidence", ["#684799", "#9a70d1", "#d7adff"], N=255
+)
 REQUIRED_COLUMNS = {
     "image_name",
     "estimated_pupil_diameter",
     "pupil_center_x",
     "pupil_center_y",
-    "pupil_speed",
+    "eye_width",
+    "eye_height",
 }
 LEGACY_COLUMNS = {
     "center_x_pixels": "pupil_center_x",
     "center_y_pixels": "pupil_center_y",
-    "speed_pixels_per_second": "pupil_speed",
 }
 FRAME_NUMBER_PATTERN = re.compile(r"(\d+)(?=\.[^.]+$)")
+
+
+def demo_confidence_colors(encoded: np.ndarray) -> np.ndarray:
+    return CONFIDENCE_CMAP((encoded.astype(float) - 1) / 254, bytes=True)[:, :3]
+
+
+def prepare_demo_inputs(image_dir: Path, output_dir: Path, acquisition_fps: float):
+    """Run the installed beta pipeline with the demo's purple overlay palette."""
+    from mouse_pupil_analysis import analyze_frames
+
+    with patch(
+        "mouse_pupil_analysis.pupil_predictions._confidence_heatmap_colors", demo_confidence_colors
+    ):
+        return analyze_frames(
+            image_dir,
+            result_dir=output_dir,
+            output_mask_dir=output_dir / "overlays",
+            calculate_velocity=True,
+            acquisition_fps=acquisition_fps,
+            mask_transparency=MASK_TINT,
+            num_workers=0,
+        )
 
 
 def build_demo_gif_palette() -> Image.Image:
     """Preserve grayscale detail and the confidence continuum in the GIF."""
     grayscale = [
-        (value, value, value) for value in np.rint(np.linspace(0, 255, 88)).astype(np.uint8)
+        (value, value, value) for value in np.rint(np.linspace(0, 255, 80)).astype(np.uint8)
     ]
 
-    def confidence_color(normalized: float) -> tuple[int, int, int]:
-        if normalized <= 0.5:
-            green = 255.0 - 180.0 * normalized
-        else:
-            green = 330.0 * (1.0 - normalized)
-        return 255, int(round(np.clip(green, 0, 255))), 0
-
-    confidence_colors = []
-    for normalized in np.linspace(0.0, 1.0, 48):
-        confidence_colors.append(confidence_color(normalized))
+    confidence_colors = [
+        tuple(rgb[:3]) for rgb in CONFIDENCE_CMAP(np.linspace(0, 1, 40), bytes=True)
+    ]
 
     overlay_colors = []
-    for normalized in np.linspace(0.0, 1.0, 6):
-        heatmap_color = confidence_color(normalized)
-        for gray in np.linspace(0.0, 200.0, 16):
+    for heatmap_color in CONFIDENCE_CMAP(np.linspace(0, 1, 6), bytes=True)[:, :3]:
+        for gray in np.linspace(0, 255, 16):
             overlay_colors.append(
                 tuple(
-                    int(round(0.9 * gray + 0.1 * heatmap_channel))
+                    int(round((1 - MASK_TINT) * gray + MASK_TINT * heatmap_channel))
                     for heatmap_channel in heatmap_color
                 )
             )
@@ -82,17 +101,19 @@ def build_demo_gif_palette() -> Image.Image:
             int(round(0.65 * gray + 0.35 * 255.0)),
             int(round(0.65 * gray + 0.35 * 255.0)),
         )
-        for gray in np.linspace(0.0, 200.0, 16)
+        for gray in np.linspace(0.0, 255.0, 16)
     ]
 
     plot_colors = [
         (43, 108, 176),
         (107, 70, 193),
         (221, 107, 32),
-        (197, 48, 48),
         (75, 85, 99),
         (156, 163, 175),
         (0, 139, 139),
+        (0, 255, 255),
+        (15, 118, 110),
+        (171, 60, 101),
     ]
     colors = grayscale + confidence_colors + overlay_colors + center_colors + plot_colors
     colors.extend([(255, 255, 255)] * (256 - len(colors)))
@@ -227,32 +248,24 @@ def create_demo_gif(
     diameters = dataframe["estimated_pupil_diameter"].to_numpy(dtype=float)
     center_x = dataframe["pupil_center_x"].to_numpy(dtype=float)
     center_y = dataframe["pupil_center_y"].to_numpy(dtype=float)
-    speeds = dataframe["pupil_speed"].to_numpy(dtype=float)
+    eye_width = dataframe["eye_width"].to_numpy(dtype=float)
+    eye_height = dataframe["eye_height"].to_numpy(dtype=float)
     diagnostic_columns = {
         "tracking_status",
         "raw_center_x_pixels",
         "raw_center_y_pixels",
-        "raw_speed_pixels_per_second",
     }
     has_diagnostics = diagnostic_columns.issubset(dataframe.columns)
-    rejected = np.zeros(len(dataframe), dtype=bool)
     rejected_center_x = np.full(len(dataframe), np.nan)
     rejected_center_y = np.full(len(dataframe), np.nan)
-    rejected_speeds = np.full(len(dataframe), np.nan)
     if has_diagnostics:
         rejected = dataframe["tracking_status"].astype(str).eq("invalid").to_numpy()
         raw_center_x = dataframe["raw_center_x_pixels"].to_numpy(dtype=float)
         raw_center_y = dataframe["raw_center_y_pixels"].to_numpy(dtype=float)
-        raw_speeds = dataframe["raw_speed_pixels_per_second"].to_numpy(dtype=float)
         rejected_center_x = diagnostic_segment(raw_center_x, rejected)
         rejected_center_y = diagnostic_segment(raw_center_y, rejected)
-        rejected_intervals = rejected.copy()
-        rejected_intervals[1:] |= rejected[:-1]
-        rejected_speeds = diagnostic_segment(raw_speeds, rejected_intervals)
     has_rejected_diagnostics = bool(
-        np.isfinite(rejected_center_x).any()
-        or np.isfinite(rejected_center_y).any()
-        or np.isfinite(rejected_speeds).any()
+        np.isfinite(rejected_center_x).any() or np.isfinite(rejected_center_y).any()
     )
 
     figure = plt.figure(figsize=(8.5, 5.2), layout="constrained")
@@ -266,27 +279,23 @@ def create_demo_gif(
     )
     diameter_axis = figure.add_subplot(trace_grid[1, 0])
     center_axis = figure.add_subplot(trace_grid[2, 0], sharex=diameter_axis)
-    speed_axis = figure.add_subplot(trace_grid[3, 0], sharex=diameter_axis)
-    trace_axes = (diameter_axis, center_axis, speed_axis)
+    eye_axis = figure.add_subplot(trace_grid[3, 0], sharex=diameter_axis)
+    trace_axes = (diameter_axis, center_axis, eye_axis)
 
     image_display = image_axis.imshow(images[0])
     image_title = image_axis.set_title("", fontsize=11)
     image_axis.axis("off")
-    confidence_colormap = LinearSegmentedColormap.from_list(
-        "pupil_confidence",
-        [(0.0, "#ffff00"), (0.5, "#ffa500"), (1.0, "#ff0000")],
-    )
     confidence_axis = image_axis.inset_axes([0.08, -0.105, 0.42, 0.035])
     confidence_colorbar = figure.colorbar(
         ScalarMappable(
             norm=Normalize(vmin=pred_thresh, vmax=1.0),
-            cmap=confidence_colormap,
+            cmap=CONFIDENCE_CMAP,
         ),
         cax=confidence_axis,
         orientation="horizontal",
     )
     confidence_colorbar.set_ticks([pred_thresh, 1.0])
-    confidence_colorbar.set_ticklabels([f"{pred_thresh:.1f}", "1.0"])
+    confidence_colorbar.set_ticklabels([f"{pred_thresh:g}", "1.0"])
     confidence_colorbar.ax.tick_params(labelsize=7, length=2, pad=1)
     confidence_colorbar.outline.set_linewidth(0.6)
     image_axis.text(
@@ -300,7 +309,7 @@ def create_demo_gif(
     )
     image_axis.plot(
         [0.63],
-        [-0.075],
+        [-0.055],
         marker="+",
         color="#008b8b",
         markersize=9,
@@ -311,8 +320,25 @@ def create_demo_gif(
     )
     image_axis.text(
         0.68,
-        -0.075,
+        -0.055,
         "Pupil center",
+        transform=image_axis.transAxes,
+        ha="left",
+        va="center",
+        fontsize=8,
+    )
+    image_axis.plot(
+        [0.605, 0.655],
+        [-0.11, -0.11],
+        color="#008b8b",
+        linewidth=1.5,
+        transform=image_axis.transAxes,
+        clip_on=False,
+    )
+    image_axis.text(
+        0.68,
+        -0.11,
+        "Eye outline",
         transform=image_axis.transAxes,
         ha="left",
         va="center",
@@ -321,8 +347,8 @@ def create_demo_gif(
 
     (diameter_line,) = diameter_axis.plot([], [], color="#2b6cb0", linewidth=2.2)
     (diameter_dot,) = diameter_axis.plot([], [], "o", color="#2b6cb0", markersize=5)
-    diameter_axis.set_ylabel("Diameter (pixel)")
-    diameter_axis.set_title("Live Pupil Measurements", fontsize=12)
+    diameter_axis.set_ylabel("Diameter (px)")
+    diameter_axis.set_title("Pupil and Eye Measurements", fontsize=12)
     diameter_axis.set_ylim(*padded_limits(diameters))
 
     (center_x_line,) = center_axis.plot([], [], color="#6b46c1", linewidth=2.0, label="x center")
@@ -346,10 +372,10 @@ def create_demo_gif(
     )
     (center_x_dot,) = center_axis.plot([], [], "o", color="#6b46c1", markersize=5)
     (center_y_dot,) = center_axis.plot([], [], "o", color="#dd6b20", markersize=5)
-    center_axis.set_ylabel("Center (pixel)")
+    center_axis.set_ylabel("Center (px)")
     center_axis.set_ylim(*padded_limits(center_x, center_y, rejected_center_x, rejected_center_y))
     center_axis.legend(
-        loc="upper right",
+        loc="center right",
         frameon=False,
         ncols=3 if has_rejected_diagnostics else 2,
         fontsize=7 if has_rejected_diagnostics else 8,
@@ -357,20 +383,15 @@ def create_demo_gif(
         columnspacing=0.9,
     )
 
-    (speed_line,) = speed_axis.plot([], [], color="#c53030", linewidth=2.0)
-    (rejected_speed_line,) = speed_axis.plot(
-        [],
-        [],
-        color="#c53030",
-        linewidth=1.8,
-        linestyle="--",
-        alpha=0.85,
-    )
-    (speed_dot,) = speed_axis.plot([], [], "o", color="#c53030", markersize=5)
-    speed_axis.set_ylabel("Speed (pixel/s)")
-    speed_axis.set_xlabel("Frame")
-    speed_lower, speed_upper = padded_limits(speeds, rejected_speeds)
-    speed_axis.set_ylim(max(0.0, speed_lower), speed_upper)
+    (eye_width_line,) = eye_axis.plot([], [], color="#0f766e", linewidth=2.0, label="width")
+    (eye_height_line,) = eye_axis.plot([], [], color="#ab3c65", linewidth=2.0, label="height")
+    (eye_width_dot,) = eye_axis.plot([], [], "o", color="#0f766e", markersize=5)
+    (eye_height_dot,) = eye_axis.plot([], [], "o", color="#ab3c65", markersize=5)
+    eye_axis.set_ylabel("Eye size (px)")
+    eye_axis.set_xlabel("Frame")
+    eye_lower, eye_upper = padded_limits(eye_width, eye_height)
+    eye_axis.set_ylim(max(0.0, eye_lower), eye_upper)
+    eye_axis.legend(loc="center right", frameon=False, ncols=2, fontsize=8)
 
     cursor_lines = []
     for axis in trace_axes:
@@ -404,9 +425,10 @@ def create_demo_gif(
         center_x_dot.set_data([current_frame], [center_x[frame_index]])
         center_y_dot.set_data([current_frame], [center_y[frame_index]])
 
-        speed_line.set_data(frame_numbers[current_slice], speeds[current_slice])
-        rejected_speed_line.set_data(frame_numbers[current_slice], rejected_speeds[current_slice])
-        speed_dot.set_data([current_frame], [speeds[frame_index]])
+        eye_width_line.set_data(frame_numbers[current_slice], eye_width[current_slice])
+        eye_height_line.set_data(frame_numbers[current_slice], eye_height[current_slice])
+        eye_width_dot.set_data([current_frame], [eye_width[frame_index]])
+        eye_height_dot.set_data([current_frame], [eye_height[frame_index]])
 
         for cursor_line in cursor_lines:
             cursor_line.set_xdata([current_frame, current_frame])
@@ -422,9 +444,10 @@ def create_demo_gif(
             rejected_center_y_line,
             center_x_dot,
             center_y_dot,
-            speed_line,
-            rejected_speed_line,
-            speed_dot,
+            eye_width_line,
+            eye_height_line,
+            eye_width_dot,
+            eye_height_dot,
             *cursor_lines,
         ]
 

@@ -5,7 +5,7 @@
 
 ![Pupil analysis pipeline demo][demo]
 
-*Left: confidence-colored pupil mask and estimated center. Right: pupil diameter, center, and speed over time.*
+*The beta demo shows the pupil mask in purple, its estimated center, and the eye outline. The traces show pupil diameter, center, and eye width and height.*
 
 Measure mouse pupil diameter, track its center, and estimate velocity from videos
 or PNG frames, with quality checks for each frame. A trained U-Net is included
@@ -31,6 +31,8 @@ for low-contrast, low-resolution rodent eye recordings.
 ```bash
 pip install mouse-pupil-analysis
 ```
+
+Once published, install the joint pupil and eye beta with `pip install mouse-pupil-analysis==0.5.0b1`.
 
 Python 3.10 or newer. The trained checkpoint ships with the package, so that is the entire
 install. See [Installation options](#installation-options) if you need a particular PyTorch

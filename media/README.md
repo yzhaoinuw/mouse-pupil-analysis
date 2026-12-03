@@ -3,7 +3,7 @@
 This folder owns the animated pupil-analysis demo shown in the repository README:
 
 - `pupil_diameter_analysis_result_demo.gif` is the promoted, tracked asset.
-- `make_gif.py` builds the animation from a completed velocity analysis and its overlay images.
+- `make_gif.py` builds the animation from the beta analysis CSV and its overlay images.
 
 The local default source is deliberately minimal and gitignored:
 
@@ -23,24 +23,31 @@ to the repository rather than the current working directory.
 Activate the project environment first:
 
 ```powershell
-conda activate mouse_pupil_analysis
+conda activate pupil_tracking
 ```
 
 ## 1. Create the source analysis
 
-The GIF needs both a unified analysis CSV and one overlay PNG for every selected row. A typical video run is:
+Use the installed beta and a directory of consecutive source frames. The
+helper runs the beta's normal analysis with a purple pupil-confidence gradient
+on the overlay.
 
-```powershell
-run-pupil-analysis `
-    --video_path C:\path\to\eye.avi `
-    --out_dir C:\path\to\eye_demo\frames `
-    --result_dir C:\path\to\eye_demo\results `
-    --output_mask_dir C:\path\to\eye_demo\overlays `
-    --calculate_velocity `
-    --acquisition_fps 33.3333
+```python
+from pathlib import Path
+from media.make_gif import prepare_demo_inputs
+
+result = prepare_demo_inputs(
+    Path(r"C:\path\to\eye_demo\frames"),
+    Path(r"C:\path\to\eye_demo\results"),
+    acquisition_fps=97,
+)
+print(result.csv_path)
 ```
 
-Use the real acquisition rate for `--acquisition_fps`. If it is omitted for video input, the analysis uses the video's encoded frame rate, which may not match the acquisition hardware.
+Use the recording's actual acquisition rate. The source analysis runs on
+consecutive frames before the animation samples the CSV.
+The promoted demo uses the same 90 displayed frames from source frames
+7107–7375, analyzed at 97 Hz and shown at 5 frames per second.
 
 The CSV must contain:
 
@@ -48,9 +55,11 @@ The CSV must contain:
 - `estimated_pupil_diameter`
 - `pupil_center_x`
 - `pupil_center_y`
-- `pupil_speed`
+- `eye_width`
+- `eye_height`
 
-Each `image_name` must also exist in the overlay folder. If the CSV additionally contains `tracking_status`, `raw_center_x_pixels`, `raw_center_y_pixels`, and `raw_speed_pixels_per_second`, the animation can show rejected estimates as dashed diagnostic segments.
+Each `image_name` must also exist in the overlay folder. The demo plots eye
+width and height in pixels on the same axis.
 
 ## 2. Build a candidate GIF
 
@@ -65,7 +74,7 @@ python media\make_gif.py `
     --end_frame 2100 `
     --sample_every 20 `
     --fps 10 `
-    --pred_thresh 0.7
+    --pred_thresh 0.525
 ```
 
 The selected range and sampling interval must produce at least two frames. The main controls are:
@@ -76,7 +85,7 @@ The selected range and sampling interval must produce at least two frames. The m
 | `--end_frame` | Last source-frame number eligible for the GIF | `7375` |
 | `--sample_every` | Keep every Nth eligible analysis row | `1` |
 | `--fps` | GIF playback rate | `5` |
-| `--pred_thresh` | Lower bound shown on the confidence legend | `0.7` |
+| `--pred_thresh` | Lower bound shown on the confidence legend | `0.525` |
 
 Run `python media\make_gif.py --help` for the full interface.
 
