@@ -2,10 +2,12 @@ from pathlib import Path
 
 import numpy as np
 import pandas as pd
+import pytest
 
 from mouse_pupil_analysis.extract_frames import ExtractedFrame
+from mouse_pupil_analysis.eye_measurements import EyeOpening, measure_eye_opening
 from mouse_pupil_analysis.pupil_predictions import frames_from_image_directory
-from mouse_pupil_analysis.results import DiameterRow, write_analysis_outputs
+from mouse_pupil_analysis.results import DiameterRow, build_analysis_table, write_analysis_outputs
 
 
 def _frames(tmp_path: Path) -> list[ExtractedFrame]:
@@ -122,3 +124,85 @@ def test_velocity_mode_appends_compact_tracking_fields(tmp_path: Path):
     assert dataframe.loc[2, "center_x_pixels"] == ""
     assert plot_path.name == "eye_pupil_analysis.png"
     assert plot_path.is_file()
+
+
+def test_eye_measurements_use_largest_blob_and_original_axis_scales():
+    mask = np.zeros((148, 148), dtype=bool)
+    mask[20:30, 30:70] = True
+    mask[35:55, 100:101] = True
+    mask[30, 70] = True  # Diagonally connected to the largest component.
+
+    width, height, count = measure_eye_opening(mask, (300, 151))
+    assert count == 2
+    assert width == pytest.approx(41 * 300 / 148)
+    assert height == pytest.approx(11 * 151 / 74)
+    assert measure_eye_opening(np.zeros_like(mask), (300, 151)) == EyeOpening(0.0, 0.0, 0)
+    assert measure_eye_opening(None, (300, 151)) is None
+
+
+def test_eye_quality_flags_extreme_ratios_and_fragmented_masks(tmp_path):
+    cases = [
+        (EyeOpening(100.0, 19.0, 1), "warning", "low_aspect_ratio"),
+        (EyeOpening(100.0, 20.0, 1), "valid", ""),
+        (EyeOpening(100.0, 80.0, 1), "valid", ""),
+        (EyeOpening(100.0, 150.0, 1), "valid", ""),
+        (EyeOpening(100.0, 151.0, 1), "warning", "high_aspect_ratio"),
+        (EyeOpening(100.0, 19.0, 2), "warning", "multiple_components;low_aspect_ratio"),
+        (EyeOpening(100.0, 151.0, 2), "warning", "multiple_components;high_aspect_ratio"),
+        (EyeOpening(100.0, 61.0, 2), "warning", "multiple_components"),
+        (EyeOpening(0.0, 0.0, 0), "invalid", "empty_mask"),
+    ]
+    frames = [
+        ExtractedFrame(tmp_path / f"eye_{index + 1:05d}.png", index, index)
+        for index in range(len(cases))
+    ]
+    rows = [
+        DiameterRow(frame.image_path.name, 0.0, 0.0, eye_opening=opening)
+        for frame, (opening, _, _) in zip(frames, cases)
+    ]
+    table, _ = build_analysis_table(rows[::-1], frames)
+    assert table["eye_segmentation_status"].tolist() == [status for _, status, _ in cases]
+    assert table["eye_quality_reason"].tolist() == [reason for _, _, reason in cases]
+    assert table["eye_aspect_ratio"].iloc[0] == pytest.approx(0.19)
+    assert table["eye_aspect_ratio"].iloc[4] == pytest.approx(1.51)
+    assert np.isnan(table["eye_aspect_ratio"].iloc[-1])
+
+
+@pytest.mark.parametrize("reference_count", [29, 30])
+def test_eye_width_qc_uses_single_component_masks_within_ratio_range(tmp_path, reference_count):
+    openings = [EyeOpening(100.0, 60.0, 1)] * (reference_count - 5) + [
+        EyeOpening(50.0, 30.0, 1),
+        EyeOpening(150.0, 90.0, 1),
+        EyeOpening(96.0, 55.0, 1),
+        EyeOpening(95.0 - 1e-13, 55.0, 1),
+        EyeOpening(105.0 + 1e-13, 60.0, 1),
+        EyeOpening(25.0, 4.0, 2),
+        EyeOpening(15.0, 2.0, 1),
+        EyeOpening(0.0, 0.0, 0),
+    ]
+    frames = [
+        ExtractedFrame(tmp_path / f"eye_{index + 1:05d}.png", index, index)
+        for index in range(len(openings))
+    ]
+    rows = [
+        DiameterRow(frame.image_path.name, 0.0, 0.0, eye_opening=opening)
+        for frame, opening in zip(frames, openings)
+    ]
+    table, _ = build_analysis_table(rows, frames)
+    narrow, wide, similar, lower_edge, upper_edge, fragmented, near_closed, empty = table.iloc[
+        -8:
+    ].itertuples()
+    if reference_count == 30:
+        assert narrow.eye_quality_reason == wide.eye_quality_reason == "width_outlier"
+        assert narrow.eye_segmentation_status == wide.eye_segmentation_status == "warning"
+        assert fragmented.eye_quality_reason == "multiple_components;low_aspect_ratio;width_outlier"
+        assert near_closed.eye_quality_reason == "low_aspect_ratio;width_outlier"
+    else:
+        assert narrow.eye_quality_reason == wide.eye_quality_reason == ""
+        assert fragmented.eye_quality_reason == "multiple_components;low_aspect_ratio"
+        assert near_closed.eye_quality_reason == "low_aspect_ratio"
+    assert narrow.eye_width_input_pixels == 50
+    assert wide.eye_width_input_pixels == 150
+    assert similar.eye_segmentation_status == "valid"
+    assert lower_edge.eye_segmentation_status == upper_edge.eye_segmentation_status == "valid"
+    assert empty.eye_quality_reason == "empty_mask"

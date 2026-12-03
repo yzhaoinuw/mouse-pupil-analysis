@@ -288,7 +288,7 @@ def test_eye_metrics_exclude_unreviewed_frames_and_do_not_change_pupil_calibrati
 
 
 @pytest.mark.parametrize("split_eye_decoder", [False, True])
-def test_joint_training_updates_both_segmentation_channels_and_inference_exports_eyes(
+def test_joint_training_updates_both_segmentation_channels_and_inference_saves_overlay(
     tmp_path, split_eye_decoder
 ):
     image, _ = make_pool(tmp_path)
@@ -320,8 +320,17 @@ def test_joint_training_updates_both_segmentation_channels_and_inference_exports
         num_workers=0,
     )
     assert "eye_area_input_pixels" in result.analysis_table
-    assert (tmp_path / "overlays/eye_masks" / image.name).is_file()
+    assert list((tmp_path / "overlays").iterdir()) == [tmp_path / "overlays" / image.name]
     assert result.analysis_table["eye_area_model_pixels"].iloc[0] >= 0
+    assert {
+        "eye_width_input_pixels",
+        "eye_height_input_pixels",
+        "eye_component_count",
+        "eye_aspect_ratio",
+        "eye_segmentation_status",
+        "eye_quality_reason",
+    }.issubset(result.analysis_table.columns)
+    assert result.plot_path.is_file()
 
 
 def test_cli_keeps_eye_mode_opt_in_and_recipe_can_record_it(tmp_path, monkeypatch):

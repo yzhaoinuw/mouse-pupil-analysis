@@ -7,6 +7,25 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Overlay output writes one PNG per frame, with the eye outline for joint
+  checkpoints. The prediction iterator provides the binary eye arrays.
+- `--show-all-heads` adds the geometry circle and center and dashed white outlines
+  of discarded pupil blobs to the ordinary overlay.
+
+### Deprecated
+
+- `--geometry-head-only` is hidden from help. Existing commands still show
+  the geometry circle and center by themselves and emit a deprecation warning.
+
+### Removed
+
+- Removed the `--raw-segmentation`, `--prefer_geometry_component`, and
+  `--prefer_central_component` CLI options and their aliases. The CLI selects
+  pupil components automatically using the checkpoint's available weights.
+  Explicit selection settings remain available in the Python API.
+
 ### Fixed
 
 - Accept closed/uncertain eye marker shapes as well as image flags during eye
@@ -23,8 +42,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   `--eye-segmentation` training/CV, and independent eye-loss weighting. Unreviewed
   eye labels are ignored. Existing checkpoints can initialize the extra channel.
 - Eye-label import for existing sessions without changing pupil masks or fold
-  assignments. Joint checkpoints expose eye areas, cyan eye outlines, and binary
-  eye masks at inference, with an independent `--eye-thresh` setting.
+  assignments. Joint checkpoints expose eye areas and cyan eye outlines at
+  inference, with an independent `--eye-thresh` setting.
+- Joint checkpoints report the largest eye component's width, height, and aspect
+  ratio. The CSV flags empty masks, multiple components, and ratios below 0.20
+  or above 1.50. Unusually narrow and wide eye masks receive a width warning.
+  The analysis plot shows eye ratios and eye warnings.
 - Joint segmentation and geometry training/fine-tuning through `--geometry-loss`
   (on by default for normal training and cross-validation commands), with
   `--no-geometry-loss` for mask-only output. Older checkpoints and saved recipes

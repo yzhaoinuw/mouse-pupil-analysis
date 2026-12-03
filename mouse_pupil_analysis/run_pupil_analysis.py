@@ -61,7 +61,7 @@ def build_parser() -> argparse.ArgumentParser:
         "--output_mask_dir",
         type=Path,
         default=None,
-        help="Optional directory to save overlay images",
+        help="Save overlays of the retained pupil mask, pupil center, and eye outline if available.",
     )
     parser.add_argument("--batch_size", type=int, default=32)
     parser.add_argument(
@@ -86,54 +86,27 @@ def build_parser() -> argparse.ArgumentParser:
         ),
     )
     parser.add_argument(
-        "--prefer_central_component",
-        action="store_true",
-        help=(
-            "Deprecated compatibility option: use the legacy image-center selector. "
-            "Omit for the default circle-overlap selection with two-head checkpoints."
-        ),
+        "--mask_transparency",
+        type=float,
+        default=0.05,
+        help="Pupil confidence tint blend weight in overlays (default: 0.05).",
     )
-    parser.add_argument("--mask_transparency", type=float, default=0.05)
     overlays = parser.add_mutually_exclusive_group()
     overlays.add_argument(
         "--show-all-heads",
         "--show_all_heads",
         action="store_true",
         help=(
-            "Show all segmentation confidence colors, the yellow geometry circle, "
-            "and a dashed outline of the retained mask. Requires --output_mask_dir "
-            "and geometry weights (packaged by default). "
-            "Changes overlays only."
+            "Add the yellow geometry circle and center, and outline discarded pupil blobs "
+            "with dashed white lines. Requires --output_mask_dir and geometry weights "
+            "(packaged by default). Changes overlays only."
         ),
     )
     overlays.add_argument(
         "--geometry-head-only",
         "--geometry_head_only",
         action="store_true",
-        help=(
-            "Draw only the predicted geometry circle and center (yellow). "
-            "Requires --output_mask_dir and geometry weights (packaged by default). "
-            "Changes overlays only."
-        ),
-    )
-    selection = parser.add_mutually_exclusive_group()
-    selection.add_argument(
-        "--prefer_geometry_component",
-        "--prefer-geometry-component",
-        action="store_true",
-        default=None,
-        help=(
-            "Keep every whole segmentation blob with at least 20%% of its area inside "
-            "the predicted circle; the result may contain multiple blobs or be empty. "
-            "Requires a geometry checkpoint; enabled by default."
-        ),
-    )
-    selection.add_argument(
-        "--raw-segmentation",
-        "--raw_segmentation",
-        dest="prefer_geometry_component",
-        action="store_false",
-        help="Inspect the thresholded segmentation without geometry component selection.",
+        help=argparse.SUPPRESS,
     )
     parser.add_argument("--extraction_fps", type=float, default=5)
     parser.add_argument("--max_frames", type=int, default=10000)
@@ -158,13 +131,11 @@ def main(argv: list[str] | None = None) -> int:
     configure_cli_logging()
     parser = build_parser()
     args = parser.parse_args(argv)
-    if args.prefer_central_component:
+    if args.geometry_head_only:
         logger.warning(
-            "--prefer_central_component is deprecated. Omit it to use the checkpoint's "
-            "default selection (circle overlap for two-head models). "
-            "This run will still use the legacy image-center selector."
+            "--geometry-head-only is deprecated. Use --show-all-heads for the combined "
+            "diagnostic overlay. This run will still draw only the geometry circle and center."
         )
-
     config = AnalysisConfig(
         video_path=args.video_path,
         image_dir=args.image_dir,
@@ -176,8 +147,6 @@ def main(argv: list[str] | None = None) -> int:
         num_workers=args.num_workers,
         pred_thresh=args.pred_thresh,
         eye_thresh=args.eye_thresh,
-        prefer_central_component=args.prefer_central_component,
-        prefer_geometry_component=args.prefer_geometry_component,
         show_all_heads=args.show_all_heads,
         geometry_head_only=args.geometry_head_only,
         mask_transparency=args.mask_transparency,
@@ -218,8 +187,6 @@ if __name__ == "__main__":
     batch_size = 32
     num_workers = None
     pred_thresh = None  # Use checkpoint calibration; set a float to override it.
-    prefer_central_component = False  # Keep one centre-favoured component when needed.
-    prefer_geometry_component = None  # Auto-enable with geometry weights; False gives raw mask.
     show_all_heads = False  # Also requires output_mask_dir.
     geometry_head_only = False  # Draw only the learned circle and center in overlays.
     mask_transparency = 0.05
@@ -239,8 +206,6 @@ if __name__ == "__main__":
             batch_size=batch_size,
             num_workers=num_workers,
             pred_thresh=pred_thresh,
-            prefer_central_component=prefer_central_component,
-            prefer_geometry_component=prefer_geometry_component,
             show_all_heads=show_all_heads,
             geometry_head_only=geometry_head_only,
             mask_transparency=mask_transparency,

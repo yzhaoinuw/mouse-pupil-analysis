@@ -14,8 +14,16 @@ import pandas as pd
 import pytest
 
 from mouse_pupil_analysis import analyze_frames
+from mouse_pupil_analysis.run_pupil_analysis import build_parser
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
+REMOVED_SELECTION_FLAGS = [
+    "--raw-segmentation",
+    "--raw_segmentation",
+    "--prefer_geometry_component",
+    "--prefer-geometry-component",
+    "--prefer_central_component",
+]
 
 
 def _console_script(name: str) -> Path:
@@ -35,6 +43,9 @@ def test_cli_help_runs():
         text=True,
     )
     assert proc.returncode == 0, proc.stderr
+    assert "--show-all-heads" in proc.stdout
+    assert "--geometry-head-only" not in proc.stdout
+    assert all(flag not in proc.stdout for flag in REMOVED_SELECTION_FLAGS)
 
 
 def test_training_script_help_runs():
@@ -48,8 +59,15 @@ def test_training_script_help_runs():
     assert proc.returncode == 0, proc.stderr
 
 
-@pytest.mark.parametrize("legacy", [False, True])
-def test_cli_warns_for_deprecated_selector_without_changing_its_behavior(tmp_path, legacy):
+@pytest.mark.parametrize("flag", REMOVED_SELECTION_FLAGS)
+def test_cli_rejects_removed_selection_flags(flag, capsys):
+    with pytest.raises(SystemExit) as error:
+        build_parser().parse_args(["--image_dir", "frames", flag])
+    assert error.value.code == 2
+    assert f"unrecognized arguments: {flag}" in capsys.readouterr().err
+
+
+def test_cli_uses_default_checkpoint_selection(tmp_path):
     frames = PROJECT_ROOT / "sample_data" / "unlabeled_frames" / "recording_250530"
     result_dir = tmp_path / "cli_results"
     command = [
@@ -61,19 +79,14 @@ def test_cli_warns_for_deprecated_selector_without_changing_its_behavior(tmp_pat
         "--num_workers",
         "0",
     ]
-    if legacy:
-        command.append("--prefer_central_component")
     proc = subprocess.run(command, capture_output=True, text=True)
     assert proc.returncode == 0, proc.stderr
-    assert ("--prefer_central_component is deprecated" in proc.stderr) == legacy
-    if legacy:
-        assert "still use the legacy image-center selector" in proc.stderr
+    assert "Geometry-based component selection: True." in proc.stderr
 
     expected = analyze_frames(
         frames,
         result_dir=tmp_path / "api_results",
         num_workers=0,
-        prefer_central_component=legacy,
     ).analysis_table
     actual = pd.read_csv(next(result_dir.glob("*.csv")))
     assert actual.image_name.tolist() == expected.image_name.tolist()

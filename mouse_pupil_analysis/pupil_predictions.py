@@ -347,7 +347,7 @@ def _confidence_heatmap_colors(encoded_confidence: np.ndarray) -> np.ndarray:
 
 
 def _draw_dashed_contours(image: Image.Image, contours: list[np.ndarray]) -> Image.Image:
-    """Mark selected outlines with a thin, translucent white dash every six pixels."""
+    """Mark rejected outlines with thin, translucent white dashes."""
     layer = image.copy()
     draw = ImageDraw.Draw(layer)
     for points in contours:
@@ -373,6 +373,13 @@ def _draw_dashed_contours(image: Image.Image, contours: list[np.ndarray]) -> Ima
     return Image.blend(image, layer, 0.5)
 
 
+def _external_contours(mask: np.ndarray) -> list[np.ndarray]:
+    contours, _ = cv2.findContours(
+        mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
+    )
+    return [contour.reshape(-1, 2) for contour in contours]
+
+
 def _save_mask_overlays(
     image_frames: list[ExtractedFrame],
     confidence_maps: dict[str, np.ndarray],
@@ -380,8 +387,8 @@ def _save_mask_overlays(
     mask_transparency: float,
     tracking_dataframe: pd.DataFrame | None = None,
     geometry_circles: dict[str, tuple[float, float, float]] | None = None,
-    selected_contours: dict[str, list[np.ndarray]] | None = None,
-    eye_masks: dict[str, np.ndarray] | None = None,
+    rejected_contours: dict[str, list[np.ndarray]] | None = None,
+    eye_contours: dict[str, list[np.ndarray]] | None = None,
 ) -> None:
     output_mask_dir.mkdir(parents=True, exist_ok=True)
     tracking_rows = {}
@@ -411,18 +418,14 @@ def _save_mask_overlays(
                 (1 - mask_transparency) * rgb[mask] + mask_transparency * heatmap_colors
             ).astype(np.uint8)
         overlay_image = Image.fromarray(blended)
-        if eye_masks is not None and image_name in eye_masks:
-            contours, _ = cv2.findContours(
-                eye_masks[image_name].astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-            )
+        if eye_contours is not None and image_name in eye_contours:
             draw = ImageDraw.Draw(overlay_image)
-            for contour in contours:
-                points = [tuple(point) for point in contour.reshape(-1, 2)]
-                if points:
-                    draw.line(points + points[:1], fill="cyan", width=1)
+            for contour in eye_contours[image_name]:
+                points = [tuple(point) for point in contour]
+                draw.line(points + points[:1], fill="cyan", width=1)
 
-        if selected_contours is not None:
-            overlay_image = _draw_dashed_contours(overlay_image, selected_contours[image_name])
+        if rejected_contours is not None and rejected_contours[image_name]:
+            overlay_image = _draw_dashed_contours(overlay_image, rejected_contours[image_name])
 
         if geometry_circles is not None:
             center_x, center_y, radius = geometry_circles[image_name]
@@ -439,7 +442,7 @@ def _save_mask_overlays(
             )
             draw.line((center_x - 3, center_y, center_x + 3, center_y), fill="yellow")
             draw.line((center_x, center_y - 3, center_x, center_y + 3), fill="yellow")
-        elif tracking_row is not None and np.isfinite(tracking_row["raw_center_x_model_pixels"]):
+        if tracking_row is not None and np.isfinite(tracking_row["raw_center_x_model_pixels"]):
             center_x = float(tracking_row["raw_center_x_model_pixels"])
             center_y = float(tracking_row["raw_center_y_model_pixels"])
             center_color = "cyan" if is_valid else "yellow"
@@ -491,9 +494,9 @@ class MaskOverlayAccumulator:
         self.pred_thresh = pred_thresh
         self.mask_transparency = mask_transparency
         self.geometry_head_only = geometry_head_only
-        self.eye_masks: dict[str, np.ndarray] = {}
+        self.eye_contours: dict[str, list[np.ndarray]] = {}
         self.confidence_maps: dict[str, np.ndarray] = {}
-        self.selected_contours: dict[str, list[np.ndarray]] | None = {} if show_all_heads else None
+        self.rejected_contours: dict[str, list[np.ndarray]] | None = {} if show_all_heads else None
         self.geometry_circles: dict[str, tuple[float, float, float]] | None = (
             {} if show_all_heads or geometry_head_only else None
         )
@@ -501,7 +504,9 @@ class MaskOverlayAccumulator:
     def add(self, prediction: PupilPrediction) -> None:
         """Encode one float probability map as a compact uint8 confidence map."""
         if prediction.eye_binary_mask is not None and not self.geometry_head_only:
-            self.eye_masks[prediction.image_name] = prediction.eye_binary_mask.copy()
+            self.eye_contours[prediction.image_name] = _external_contours(
+                prediction.eye_binary_mask
+            )
         if self.geometry_circles is not None:
             if prediction.geometry_circle is None:
                 raise ValueError("Geometry overlays require geometry predictions.")
@@ -514,15 +519,13 @@ class MaskOverlayAccumulator:
         self.confidence_maps[prediction.image_name] = _encode_thresholded_confidence(
             prediction.probability_map,
             self.pred_thresh,
-            None if self.selected_contours is not None else prediction.binary_mask,
+            prediction.binary_mask,
         )
-        if self.selected_contours is not None:
-            contours, _ = cv2.findContours(
-                prediction.binary_mask.astype(np.uint8), cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE
-            )
-            self.selected_contours[prediction.image_name] = [
-                contour.reshape(-1, 2) for contour in contours
-            ]
+        if self.rejected_contours is not None:
+            probabilities = np.asarray(prediction.probability_map, dtype=np.float32).squeeze()
+            retained = np.asarray(prediction.binary_mask, dtype=bool).squeeze()
+            rejected = (probabilities > self.pred_thresh) & ~retained
+            self.rejected_contours[prediction.image_name] = _external_contours(rejected)
 
     def save(
         self,
@@ -535,16 +538,11 @@ class MaskOverlayAccumulator:
             self.confidence_maps,
             self.output_mask_dir,
             self.mask_transparency,
-            tracking_dataframe=tracking_dataframe,
+            tracking_dataframe=None if self.geometry_head_only else tracking_dataframe,
             geometry_circles=self.geometry_circles,
-            selected_contours=self.selected_contours,
-            eye_masks=self.eye_masks,
+            rejected_contours=self.rejected_contours,
+            eye_contours=self.eye_contours,
         )
-        if self.eye_masks:
-            directory = self.output_mask_dir / "eye_masks"
-            directory.mkdir(exist_ok=True)
-            for name, mask in self.eye_masks.items():
-                Image.fromarray(mask.astype(np.uint8) * 255).save(directory / name)
 
 
 def iter_pupil_predictions(

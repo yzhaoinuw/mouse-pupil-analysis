@@ -27,8 +27,10 @@ STATUS_STYLES = (
 
 def plot_diameter(analysis_table: pd.DataFrame, frame_numbers: np.ndarray) -> Figure:
     """Plot pupil diameter against the one-based source-frame number."""
-    figure = Figure(figsize=(10, 6))
-    axis = figure.subplots()
+    include_eye = "eye_aspect_ratio" in analysis_table
+    figure = Figure(figsize=(10, 8 if include_eye else 6))
+    axes = figure.subplots(2 if include_eye else 1, 1, sharex=True, squeeze=False)[:, 0]
+    axis = axes[0]
     axis.plot(frame_numbers, analysis_table["estimated_pupil_diameter"], linewidth=1)
     if "segmentation_status" in analysis_table:
         for status, _code, color, size in STATUS_STYLES:
@@ -44,15 +46,18 @@ def plot_diameter(analysis_table: pd.DataFrame, frame_numbers: np.ndarray) -> Fi
         axis.legend(loc="best", ncol=3)
     axis.set_ylabel("Estimated pupil diameter\n(resized pixels)")
     axis.set_title("Pupil Analysis")
-    axis.set_xlabel("Frame")
+    if include_eye:
+        _plot_eye_aspect_ratio(axes[1], analysis_table, frame_numbers)
+    axes[-1].set_xlabel("Frame")
     figure.tight_layout()
     return figure
 
 
 def plot_diameter_and_tracking(analysis_table: pd.DataFrame, frame_numbers: np.ndarray) -> Figure:
     """Plot diameter, center, speed, and quality control on a shared frame axis."""
-    figure = Figure(figsize=(12, 11))
-    axes = figure.subplots(4, 1, sharex=True)
+    include_eye = "eye_aspect_ratio" in analysis_table
+    figure = Figure(figsize=(12, 13 if include_eye else 11))
+    axes = figure.subplots(5 if include_eye else 4, 1, sharex=True)
 
     axes[0].plot(frame_numbers, analysis_table["estimated_pupil_diameter"], linewidth=0.8)
     axes[0].set_ylabel("Diameter\n(model pixels)")
@@ -79,11 +84,25 @@ def plot_diameter_and_tracking(analysis_table: pd.DataFrame, frame_numbers: np.n
         )
     axes[3].set_yticks([0, 1, 2], labels=["invalid", "warning", "valid"])
     axes[3].set_ylim(-0.25, 2.25)
-    axes[3].set_xlabel("Frame (1-based)")
     axes[3].legend(loc="lower right", ncol=3)
+    if include_eye:
+        _plot_eye_aspect_ratio(axes[4], analysis_table, frame_numbers)
+    axes[-1].set_xlabel("Frame (1-based)")
 
     figure.tight_layout()
     return figure
+
+
+def _plot_eye_aspect_ratio(axis, analysis_table: pd.DataFrame, frame_numbers: np.ndarray) -> None:
+    ratios = analysis_table["eye_aspect_ratio"]
+    axis.plot(frame_numbers, ratios, linewidth=0.8)
+    flagged = analysis_table["eye_segmentation_status"].eq("warning")
+    if flagged.any():
+        axis.scatter(
+            frame_numbers[flagged], ratios[flagged], color="#F59E0B", s=16, label="eye warning"
+        )
+        axis.legend(loc="best")
+    axis.set_ylabel("Eye height / width")
 
 
 def plot_analysis(

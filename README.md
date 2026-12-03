@@ -58,43 +58,10 @@ run-pupil-analysis --video_path data/mouse1.avi --output_mask_dir data/predicted
 
 The model has [two heads](project_overview.md#model-architecture-overview).
 The commands above already use both heads together by default with the packaged model.
-To inspect their outputs in more detail, follow the collapsible examples below.
+The CLI uses circle-overlap selection when geometry weights are present.
 
 <details>
-<summary>Inspect the segmentation output</summary>
-
-Inspect the segmentation head before geometry-based component selection:
-
-```bash
-run-pupil-analysis --image_dir movie_frames/ --output_mask_dir results/mask_overlays/ --raw-segmentation
-```
-
-Open `results/mask_overlays/` to examine the visible-pupil mask. The overlay
-colors show the segmentation probabilities above the calibrated threshold.
-The center marker is calculated from the segmentation.
-
-</details>
-
-<details>
-<summary>Inspect the geometry head independently</summary>
-
-Save just the predicted circle and center using the packaged two-head model:
-
-```bash
-run-pupil-analysis --image_dir movie_frames/ --output_mask_dir results/geometry_overlays/ --geometry-head-only
-```
-
-Open `results/geometry_overlays/` to see the yellow circle and center on each
-frame resized and padded to 148 x 148. This view shows the geometry prediction
-without segmentation colors or a segmentation-derived center marker. The circle
-describes the visible-pupil region learned during training. This flag changes
-overlays only; the usual CSV and plot still report segmentation-based measurements.
-Python callers can pass `geometry_head_only=True` to `analyze_frames` or `analyze_video`.
-
-</details>
-
-<details>
-<summary>Show both heads, the retained mask, and discarded blobs</summary>
+<summary>Show the geometry prediction and discarded pupil blobs</summary>
 
 Save a combined diagnostic overlay using the packaged model:
 
@@ -106,17 +73,14 @@ run-pupil-analysis \
   --mask_transparency 0.35
 ```
 
-All threshold-passing segmentation pixels keep their usual yellow-orange-red
-confidence colors, including blobs removed during selection. The geometry
-circle and center keep the same yellow styling as `--geometry-head-only`.
-A thin, translucent white dashed contour marks the retained mask. Everything
-uses the same full-image resize and padding as the model input; no source crop is taken.
+The overlay shows the retained pupil in its usual yellow-orange-red confidence
+colors, the segmentation-derived pupil center, and the cyan eye outline when
+available. The diagnostic view adds the yellow geometry circle and center and
+thin white dashed outlines for discarded pupil blobs. All marks use the same
+full-image resize and padding as the model input.
 
-Geometry-based component selection runs by default. `--show-all-heads` changes
-the overlay only; the dashed contour identifies the final mask used for diameter
-and tracking while the other blobs remain visible for inspection.
-Add `--raw-segmentation` to bypass selection; all threshold-passing regions are
-then retained and outlined.
+`--show-all-heads` changes the overlay while measurements use the retained pupil
+mask.
 
 Custom checkpoints can be supplied with `--checkpoint`. Legacy mask-only
 checkpoints still support ordinary inference, but cannot show a geometry output.
@@ -152,13 +116,10 @@ run-pupil-analysis \
   | `--image_dir` | Input directory of existing PNG frames, used instead of a video. |
   | `--out_dir` | Where to write extracted frames. Defaults to `<video_stem>_frames/` next to the video. |
   | `--result_dir` | Where to write the CSV and plot. Defaults to `<video_stem>_result/` for video input and `<image_dir>_result/` for `--image_dir`. |
-  | `--output_mask_dir` | Save translucent confidence-heatmap overlays for threshold-passing pupil pixels. Yellow is closest to the prediction threshold, orange is intermediate, and red is near-perfect confidence. |
+  | `--output_mask_dir` | Save one overlay PNG per frame showing the retained pupil, its center when measurable, and the eye outline when available. |
   | `--pred_thresh` | Override the pixel-confidence threshold with a value strictly between 0 and 1. The packaged model uses `0.525`. Custom checkpoints use their calibration metadata, then a threshold in the filename, then `0.7` as a fallback. Increase it to reduce foreground; decrease it to include more. |
-  | `--prefer_central_component` | **Deprecated.** Retained for compatibility with the legacy fixed-image-center selector and emits a warning when used. Omit it to use the default geometry selection with two-head checkpoints. |
-  | `--prefer_geometry_component` | Keep every whole segmentation blob with at least 20% of its area inside the predicted circle. May retain multiple blobs or return an empty mask. Requires a two-head checkpoint; enabled by default. Mutually exclusive with `--prefer_central_component`. Also accepts `--prefer-geometry-component`. |
-  | `--raw-segmentation` | Disable geometry component selection to inspect the thresholded segmentation head directly. Python API: `prefer_geometry_component=False`. Also accepts `--raw_segmentation`. |
-  | `--show-all-heads` | Show all segmentation blobs in their usual confidence colors and the yellow geometry circle/center. A subtle white dashed contour marks the retained mask. Requires `--output_mask_dir`; changes overlays only. Also accepts `--show_all_heads`. |
-  | `--geometry-head-only` | Draw only the yellow geometry circle and center in overlays. Requires `--output_mask_dir` and a two-head checkpoint; mutually exclusive with `--show-all-heads`. Changes overlays only. Also accepts `--geometry_head_only`; Python API: `geometry_head_only=True`. |
+  | `--eye-thresh` | Eye-mask probability threshold for joint pupil/eye checkpoints (default `0.5`). |
+  | `--show-all-heads` | Add the yellow geometry circle and center plus dashed white outlines of discarded pupil blobs. Requires `--output_mask_dir` and geometry weights. Changes overlays only. Also accepts `--show_all_heads`. |
   | `--mask_transparency` | Blend weight of the heatmap color over the source image in overlays (default `0.05`). Higher values are more saturated. |
   | `--extraction_fps` | Frames per second to extract from the video (default `5`). If extracting at this rate would exceed `--max_frames`, the rate is automatically reduced so that `--max_frames` frames are extracted. |
   | `--max_frames` | Cap on frames extracted from a video (default `10000`). Useful for long recordings. |
@@ -196,7 +157,7 @@ The result files contain:
 |------|--------------|
 | `*_pupil_analysis.csv` | The per-frame table, columns below. |
 | `*_pupil_analysis.png` | Frame-indexed diameter plot with valid/warning/invalid points. Velocity mode adds center, speed, and a dedicated quality-control panel. |
-| Mask images in `--output_mask_dir` | Optional. Confidence heatmaps over threshold-passing pupil pixels: yellow near the threshold, orange intermediate, red near-certain. A thin center cross is cyan when accepted and yellow when rejected. With `--show-all-heads`, all blobs remain visible in the same confidence colors, with the geometry circle/center and a dashed contour of the retained mask. |
+| Overlays in `--output_mask_dir` | Optional. The retained pupil is tinted yellow near the threshold, orange for intermediate confidence, and red for high confidence. The measured pupil center is cyan when accepted and yellow when rejected. Joint checkpoints add a cyan eye outline. |
 
 Segmentation visibility and quality are written for every run. Timestamp, center, speed,
 and `tracking_status` are added in velocity mode:
@@ -213,6 +174,29 @@ and `tracking_status` are added in velocity mode:
 | `center_x_pixels`, `center_y_pixels` | Pupil center in input-image pixels; x increases right, y increases down. |
 | `speed_pixels_per_second` | Center speed, in input-image pixels per second. |
 | `tracking_status` | `valid`, `warning`, or `invalid`. |
+
+Joint pupil/eye checkpoints also add eye measurements and an aspect-ratio panel
+to the plot.
+
+| Column | Meaning |
+|------|--------------|
+| `eye_area_model_pixels`, `eye_area_input_pixels` | Total eye-mask area across all components, in model and input-image square pixels. |
+| `eye_width_input_pixels`, `eye_height_input_pixels` | Width and height of the axis-aligned bounding box of the largest eye component by area, in input-image pixels. Both are zero when the eye mask is empty. |
+| `eye_component_count` | Number of connected eye components, including diagonally connected pixels in the same component. |
+| `eye_aspect_ratio` | Eye height divided by width. Blank when the eye mask is empty. |
+| `eye_segmentation_status`, `eye_quality_reason` | An empty mask is `invalid` with reason `empty_mask`. Multiple components give a `warning` with reason `multiple_components`. Ratios below 0.20 add `low_aspect_ratio`, and ratios above 1.50 add `high_aspect_ratio`. Unusually narrow or wide masks add `width_outlier`. Other frames are `valid`. |
+
+A low ratio can indicate near-closure. A high ratio can indicate an undersegmented
+or clipped mask, or an oblique view of the eye. Both are review thresholds for
+image-space measurements. A warning keeps the eye measurements available.
+Eye quality is reported independently of pupil quality.
+
+The width check uses at least 30 single-component frames with ratios from
+0.20 to 1.50 in the current run. It extends the 25th and 75th width percentiles
+by three interquartile ranges or 5% of the median width, whichever is larger.
+All measured widths are checked against that range. Normally the eye corners
+stay roughly the same distance apart, but a nearly closed eye can leave a narrower
+visible mask. The check assumes comparable camera framing and scale within the run.
 
 No column is calibrated; see the [FAQ](#faq) before comparing recordings.
 [Segmentation-to-velocity method][method] documents how the center and quality fields are
@@ -345,8 +329,8 @@ run-pupil-analysis --video_path movie.avi --output_mask_dir movie_overlays
 ```
 
 Ordinary overlays shade the retained pupil pixels, from yellow (just over the
-threshold) through orange to red (near-certain). Use `--show-all-heads` to compare
-the predicted circle and retained contours with discarded blobs. Inference normally
+threshold) through orange to red (near-certain). Use `--show-all-heads` to add
+the predicted circle and dashed white outlines around discarded blobs. Inference normally
 uses the calibration stored with the checkpoint. If the mask spills past the pupil, override it with a higher
 `--pred_thresh`; if it catches only part of the pupil, try a lower value.
 
@@ -355,8 +339,8 @@ and radius supervision. It predicts the visible-pupil mask at a calibrated
 threshold of 0.525.
 
 Overlay PNGs show the entire input image resized with its aspect ratio preserved
-and padded to 148 x 148, matching the model input. Segmentation, geometry, and
-the retained contour share these coordinates; no source-image crop is taken.
+and padded to 148 x 148, matching the coordinates used for segmentation,
+geometry, and contours.
 
 `pupil_visibility` and the status/reason columns flag empty, border-touching, or
 low-circularity masks. Mean segmentation confidence remains in the detailed

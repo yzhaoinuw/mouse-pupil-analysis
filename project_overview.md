@@ -33,12 +33,12 @@ unrelated PyPI distribution and must not be claimed here.
 - Accepts full two-head checkpoints as well as legacy mask exports. By default,
   two-head inference keeps all whole blobs with
   at least 20% of their area inside the predicted circle;
-  `show_all_heads` only changes overlays to show all segmentation confidence
-  colors, the geometry circle, and a dashed contour of the retained mask.
+  `show_all_heads` adds the geometry circle and center and dashed outlines of
+  discarded pupil blobs to the ordinary overlay.
   `prefer_geometry_component=False` explicitly disables
-  geometry selection for raw-head inspection. `geometry_head_only=True` (CLI
-  `--geometry-head-only`) draws just the learned circle and center in overlays;
-  the analysis measurements still use the final segmentation. The reusable
+  geometry selection for raw-head inspection. The legacy `geometry_head_only=True`
+  setting draws just the learned circle and center. The deprecated CLI spelling
+  `--geometry-head-only` remains available for existing scripts. The reusable
   model and selector live in `mouse_pupil_analysis/geometry.py`; training retains
   compatibility imports. Published v0.4.0 accidentally contained a mask-only
   export; version 0.4.1 corrects packaging and enables circle-overlap selection.
@@ -56,8 +56,8 @@ unrelated PyPI distribution and must not be claimed here.
 
 - Implements the `run-pupil-analysis` CLI: it parses arguments, builds an `AnalysisConfig`, and reports validation failures through `parser.error(...)` so usage mistakes print usage text rather than a traceback. Running the source file with no arguments instead uses its editable direct-run configuration block.
 - Accepts either `--video_path` or `--image_dir`.
-- The deprecated `--prefer_central_component` flag warns and retains its legacy
-  fixed-image-center behavior; this branch's two-head inference uses circle overlap.
+- Uses automatic checkpoint-based selection. Checkpoints with geometry weights use
+  circle overlap.
 - Enables console logging so terminal output matches the historical `print`-based behavior.
 
 ### 5. `mouse_pupil_analysis/results.py` and `mouse_pupil_analysis/plotting.py`
@@ -101,9 +101,11 @@ unrelated PyPI distribution and must not be claimed here.
   `training/import_eye_labels.py` retains strict migration checks. Missing/uncertain eyes are excluded from loss
   and metrics; known closed openings are empty masks. Paired augmentation keeps
   both channels aligned. Training/CV record the opt-in mode and eye-loss weight.
-- Joint inference returns separate eye probability/mask arrays, conditional eye
-  area CSV columns, cyan outlines, and binary eye-mask exports. Eye thresholding
-  is independent (initial default 0.5), excludes padding, and never clips pupils.
+- Joint inference returns separate eye probability/mask arrays, eye-area and
+  largest-component dimension CSV columns, and cyan eye outlines in overlays.
+  The CSV also reports eye aspect ratios and eye quality flags. Eye
+  thresholding is independent (initial default 0.5), excludes padding, and never
+  clips pupils.
   No eye-trained checkpoint is packaged by this experimental branch.
 
 ### 10. `mouse_pupil_analysis/logging_utils.py`
@@ -194,8 +196,8 @@ qualify the result is empty. Diameter uses the total retained area. QC and
 tracking measure the union and its probability-weighted center, while largest-blob
 dominance still flags fragmentation. Legacy/raw modes retain largest-component
 QC. This rule does not guarantee correct pupil identification.
-`--raw-segmentation` bypasses geometry selection for independent inspection.
-The old confidence/area/center selector remains available for comparisons.
+Python callers can set `prefer_geometry_component=False` to inspect the
+thresholded mask or `prefer_central_component=True` to use the legacy selector.
 Geometry training still ignores empty masks; zero-radius supervision is a
 separate proposed experiment, not part of this branch's initial comparison.
 
@@ -212,7 +214,7 @@ Velocity mode is postprocessing around the existing pupil-segmentation model; it
 2. **Prepare the model image.** Each grayscale frame is resized with its aspect ratio preserved, padded to the model's 148 x 148 input size, and passed through the attention UNet.
 3. **Create the pupil segmentation.** A sigmoid converts model output to per-pixel probabilities. Unless `--pred_thresh` overrides it, inference uses calibration metadata beside the checkpoint, then a threshold encoded in its filename, and finally `0.7` for an uncalibrated custom checkpoint.
 4. **Select and center the pupil candidate.** This branch's geometry selector keeps all blobs passing the 20% circle-overlap test and measures their union; raw and legacy modes measure the largest component. The center is the probability-weighted centroid of measured pixels, so higher-confidence pixels contribute more strongly. The resize and padding are then inverted to report the center in original-frame pixels.
-5. **Apply per-frame quality control.** Empty masks are rejected. The measured mask is rejected if its circularity is below `0.45` or it touches the model-image border. Mean probability is retained as a continuous diagnostic without a rejection or warning threshold; pixel probabilities still weight the center. If the largest component contains less than 80% of all foreground pixels, `low_component_dominance` is recorded as a warning but does not by itself reject the frame. These flags do not remove pixels from the final diameter mask or its dashed contour.
+5. **Apply per-frame quality control.** Empty masks are rejected. The measured mask is rejected if its circularity is below `0.45` or it touches the model-image border. Mean probability is retained as a continuous diagnostic without a rejection or warning threshold; pixel probabilities still weight the center. If the largest component contains less than 80% of all foreground pixels, `low_component_dominance` is recorded as a warning but does not by itself reject the frame. The retained pupil mask remains visible in overlays, with the center marker colored by QC status.
 6. **Apply temporal area control.** Initially valid components are compared with the median component area within approximately +/-0.5 seconds. With at least four valid neighbors, an area below `0.65` or above `2.0` times that median is recorded as an `abrupt_area_change` warning while the center remains usable.
 7. **Calculate motion without bridging gaps.** Published center coordinates are retained for usable `valid` and `warning` frames. For consecutive usable frame pairs, the pipeline calculates horizontal and vertical displacement, divides each by the actual elapsed time to obtain x/y velocity, and reports scalar speed as `sqrt(velocity_x^2 + velocity_y^2)`. It does not interpolate across rejected or missing frames.
 8. **Preserve diagnostic evidence.** Every run retains an internal segmentation table and exposes visibility, a valid/warning/invalid status, and a concise reason in the compact CSV. Velocity mode adds the internal temporal table plus usable centers and speed. The unified plot supports frame-indexed review. Optional overlays map threshold-passing pixel probabilities from yellow just above the prediction threshold, through orange, to red near probability 1.0; thin center markers locate accepted and rejected candidates.

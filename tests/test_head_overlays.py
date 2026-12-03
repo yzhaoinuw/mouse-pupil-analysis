@@ -76,8 +76,6 @@ def test_diagnostic_options_validate_and_parse():
         assert build_parser().parse_args([flag]).geometry_head_only
     with pytest.raises(SystemExit):
         build_parser().parse_args(["--geometry-head-only", "--show-all-heads"])
-    assert build_parser().parse_args([]).prefer_geometry_component is None
-    assert build_parser().parse_args(["--raw-segmentation"]).prefer_geometry_component is False
 
 
 @pytest.mark.parametrize("size", [(148, 148), (296, 200)])
@@ -148,13 +146,11 @@ def test_diagnostics_show_kept_removed_and_circle_without_changing_results(
             rgb[~yellow], np.repeat(background[:, :, None], 3, axis=2)[~yellow]
         )
     else:
-        # Both retained and discarded interiors retain the normal confidence
-        # heatmap. Selection changes the outline, never the confidence colors.
-        np.testing.assert_array_equal(rgb[75, 75], [255, 0, 0])
-        np.testing.assert_array_equal(rgb[52, 52], [255, 0, 0])
-    assert np.any(np.all(rgb == [255, 255, 0], axis=-1))
+        np.testing.assert_array_equal(rgb[80, 80], [255, 0, 0])
+        expected_artifact = [255, 0, 0] if select_component is False else [100, 100, 100]
+        np.testing.assert_array_equal(rgb[52, 52], expected_artifact)
     # All heads and contours use the same model-image coordinates at every source size.
-    assert np.all(rgb[74, 74] == [255, 255, 0])
+    np.testing.assert_array_equal(rgb[68, 74], [255, 255, 0])
 
 
 def test_packaged_default_uses_both_heads_and_matches_selector():

@@ -99,15 +99,18 @@ def test_overlay_preserves_the_full_source_with_resize_and_padding(tmp_path: Pat
     assert overlay[74, -1, 0] > 240  # Both source edges remain visible.
 
 
-def test_all_heads_preserves_confidence_and_only_outlines_the_retained_blob(tmp_path):
+def test_all_heads_adds_dashed_rejected_blobs_to_the_default_overlay(tmp_path):
     path = tmp_path / "eye_00001.png"
     Image.new("L", (148, 148), color=100).save(path)
     frame = ExtractedFrame(path, source_frame_index=0, extraction_index=0)
     probabilities = np.zeros((148, 148), dtype=np.float32)
     probabilities[20:30, 20:30] = 0.75
     probabilities[65:85, 65:85] = 0.85
+    rejected = probabilities == np.float32(0.75)
     retained = np.zeros_like(probabilities, dtype=bool)
     retained[65:85, 65:85] = True
+    eye_mask = np.zeros_like(retained)
+    eye_mask[40:100, 40:100] = True
     prediction = PupilPrediction(
         frame=frame,
         probability_map=probabilities,
@@ -115,31 +118,44 @@ def test_all_heads_preserves_confidence_and_only_outlines_the_retained_blob(tmp_
         estimated_pupil_diameter=0,
         original_size=(148, 148),
         geometry_circle=(120, 120, 6),
+        eye_binary_mask=eye_mask,
     )
+    tracking = pd.DataFrame(
+        [
+            {
+                "image_name": path.name,
+                "segmentation_valid": True,
+                "raw_center_x_model_pixels": 74.0,
+                "raw_center_y_model_pixels": 74.0,
+            }
+        ]
+    )
+    default = MaskOverlayAccumulator(tmp_path / "default", 0.7, 0.35)
+    default.add(prediction)
+    default.save([frame], tracking_dataframe=tracking)
     all_heads = MaskOverlayAccumulator(tmp_path / "all", 0.7, 0.35, show_all_heads=True)
     all_heads.add(prediction)
-    all_heads.save([frame])
-    _save_mask_overlays(
-        [frame],
-        {path.name: _encode_thresholded_confidence(probabilities, 0.7)},
-        tmp_path / "raw",
-        mask_transparency=0.35,
-    )
+    all_heads.save([frame], tracking_dataframe=tracking)
     combined = np.array(Image.open(tmp_path / "all" / path.name))
-    raw = np.array(Image.open(tmp_path / "raw" / path.name))
-    # The unselected blob is still completely visible with exactly the same
-    # confidence colors as the standalone raw segmentation overlay.
-    np.testing.assert_array_equal(combined[15:35, 15:35], raw[15:35, 15:35])
-    np.testing.assert_array_equal(combined[70:80, 70:80], raw[70:80, 70:80])
-    changed = np.any(combined[:100, :100] != raw[:100, :100], axis=-1)
-    perimeter = retained & ~cv2.erode(retained.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(
+    ordinary = np.array(Image.open(tmp_path / "default" / path.name))
+    np.testing.assert_array_equal(ordinary[25, 25], [100, 100, 100])
+    np.testing.assert_array_equal(ordinary[40, 40], [0, 255, 255])
+    assert ordinary[74, 74, 1] > ordinary[74, 74, 0]  # Segmentation center.
+    for directory in ("all", "default"):
+        assert list((tmp_path / directory).iterdir()) == [tmp_path / directory / path.name]
+
+    # Only the discarded outline changes near the eye and pupil.
+    changed = np.any(combined[:110, :110] != ordinary[:110, :110], axis=-1)
+    perimeter = rejected & ~cv2.erode(rejected.astype(np.uint8), np.ones((3, 3), np.uint8)).astype(
         bool
     )
+    perimeter = perimeter[:110, :110]
     assert changed.any()
-    assert not changed[~perimeter[:100, :100]].any()
+    assert not changed[~perimeter].any()
     # Both drawn and untouched perimeter pixels demonstrate a dashed outline.
-    assert changed[perimeter[:100, :100]].any()
-    assert not changed[perimeter[:100, :100]].all()
+    assert changed[perimeter].any()
+    assert not changed[perimeter].all()
+    np.testing.assert_array_equal(combined[:110, :110][changed], np.full((changed.sum(), 3), 177))
     # The circle and center retain the standalone geometry style.
     np.testing.assert_array_equal(combined[120, 120], [255, 255, 0])
 

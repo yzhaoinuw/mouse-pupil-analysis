@@ -55,11 +55,11 @@ experiment.
   frames. The full model is `checkpoints_exp/pupil_eye_geometry_all_615_2026-11-26/all_data_geometry.pth`.
   It loaded through the normal inference path and returned both masks and
   pupil geometry. Grouped CV provides the performance estimate for the recipe.
-- Review the 12,943 overlays, eye masks, and measurements listed in
-  `images_test_prediction/pupil_eye_2026-11-26/folders.csv`. The full batch uses
-  the lavender confidence tint and dashed white outlines for rejected pupil
-  blobs. Inspect closed and nearly closed eyes and visible-pupil failures.
-  Use recordings outside the training pool for independent evaluation.
+- Inspect closed and nearly closed eyes in the `images_test/` review batches
+  and use labeled recordings outside the training pool for independent
+  evaluation. The Nov. 26 folder index contains raw-mask measurements. The
+  Nov. 30 folder index is the offline fallback batch and its
+  `fallback_frames.csv` identifies the single affected frame.
 - The matched `--split-eye-decoder` screen is complete for all four seed-0
   folds and both seed-1 repeat folds (1 and 0). Tiny-pupil IoU at 0.5 rose
   from 0.428 to 0.529 in the four-fold comparison and from 0.475 to 0.555
@@ -67,13 +67,21 @@ experiment.
   pupil IoU moved from 0.653 to 0.649 and from 0.600 to 0.596, respectively.
   Open-eye IoU fell in both comparisons. Keep the split as an experiment.
   See the Nov. 29 work log and `checkpoints_exp/pupil_eye_split_decoder_2026-11-29/`.
-- The selector comparison favored a fallback that keeps the highest-mean-score
-  component when the circle rejects all components and that mean is at least
-  0.65. At saved thresholds, it cut shared-model visible-pupil misses from
-  42 to 28 in four folds and 32 to 10 on the seed-1 repeat. The split also
-  improved. False pupils on reviewed empty targets stayed at baseline counts.
-  Validate on independent recordings before proposing a default change.
-  See `checkpoints_exp/pupil_selector_2026-11-29/` and the Nov. 29 work log.
+- Use the shared decoder with the existing 20% circle-overlap selector.
+  The maintainer declined the 0.65 fallback after reviewing the only extra
+  mask in the full `images_test/` batch. See the Dec. 1 work log for the
+  decision and the Nov. 29 work log for the offline comparison.
+- An opt-in `0.5.0b1` wheel is available for local testing in
+  `checkpoints_exp/pupil_eye_beta_2026-12-01/dist/`. The installed CLI smoke
+  test produced eye masks and area measurements. Plain pip resolution still
+  selects `0.4.1`. Rebuild the preview with the Dec. 2 eye measurements,
+  overlay behavior, and CLI option removals. Choose a distribution channel
+  before publishing.
+- Check the fixed aspect-ratio thresholds and per-run width fences on
+  independent labeled recordings, including near-closure, oblique views,
+  and clipped eyes. The review batch has `fixed_threshold_flagged_frames.csv`
+  and `width_outlier_frames.csv` under
+  `images_test_prediction/eye_measurements_2026-12-02/`.
 - Review wide-opening area errors on fold 0 and the large false eye areas on
   closed `HQL103_sleep260521_010` frames before choosing another architecture
   or refit. Train a pupil/geometry control on the current targets if a causal

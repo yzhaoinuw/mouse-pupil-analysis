@@ -15,6 +15,7 @@ import cv2
 import pandas as pd
 
 from mouse_pupil_analysis.extract_frames import ExtractedFrame, extract_selected_frames
+from mouse_pupil_analysis.eye_measurements import measure_eye_opening
 from mouse_pupil_analysis.pupil_predictions import (
     MaskOverlayAccumulator,
     find_default_checkpoint,
@@ -217,6 +218,7 @@ def run_analysis(config: AnalysisConfig) -> AnalysisResult:
                 prediction.pupil_diameter_input_pixels,
                 prediction.eye_area_model_pixels,
                 prediction.eye_area_input_pixels,
+                measure_eye_opening(prediction.eye_binary_mask, prediction.original_size),
             )
         )
         segmentation_accumulator.add(prediction)
